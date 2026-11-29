@@ -14,9 +14,11 @@
 // Desplegá con: appwrite functions createDeployment --functionId=<id> --entrypoint=main.js --code=.
 
 const { Client, TablesDB, ID, Query } = require('node-appwrite');
+const { AsyncLocalStorage } = require('node:async_hooks');
+const functionKeyStorage = new AsyncLocalStorage();
 
 const PROJECT_ID  = process.env.APPWRITE_FUNCTION_PROJECT_ID || '';
-const API_KEY     = process.env.APPWRITE_FUNCTION_API_KEY || process.env.APPWRITE_API_KEY || '';
+const API_KEY     = process.env.APPWRITE_API_KEY || ''; // respaldo para ejecuciones locales
 const GROQ_KEY    = process.env.GROQ_API_KEY || '';
 const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
 const JWT_SECRET  = process.env.JWT_SECRET || '';
@@ -47,7 +49,11 @@ const enc = new TextEncoder();
 
 // ── Appwrite client con clave de servidor ──
 function mkClient() {
-  return new Client().setEndpoint(AW_ENDPOINT).setProject(PROJECT_ID).setKey(API_KEY);
+  // En Appwrite Cloud, usar la clave efímera recibida en cada ejecución.
+  // AsyncLocalStorage evita mezclar claves si hay solicitudes concurrentes.
+  const key = functionKeyStorage.getStore() || API_KEY;
+  if (!key) throw new Error('No se recibió la clave efímera x-appwrite-key de Appwrite.');
+  return new Client().setEndpoint(AW_ENDPOINT).setProject(PROJECT_ID).setKey(key);
 }
 function mkDB() {
   // APLI COP usa TablesDB (tablas/filas), no la API antigua Documents.
@@ -665,10 +671,16 @@ async function oauthUserinfo(req) {
 // forwards their status, headers and body through Appwrite's response API.
 module.exports = async ({ req, res, log, error }) => {
   try {
-    const result = await handleRequest({ req });
-    const responseBody = await result.text();
-    const responseHeaders = Object.fromEntries(result.headers.entries());
-    return res.send(responseBody, result.status, responseHeaders);
+    const ephemeralKey = getHeader(req, 'x-appwrite-key');
+    if (!ephemeralKey && !API_KEY) {
+      throw new Error('Appwrite no entregó x-appwrite-key y no hay APPWRITE_API_KEY de respaldo.');
+    }
+    return await functionKeyStorage.run(ephemeralKey || API_KEY, async () => {
+      const result = await handleRequest({ req });
+      const responseBody = await result.text();
+      const responseHeaders = Object.fromEntries(result.headers.entries());
+      return res.send(responseBody, result.status, responseHeaders);
+    });
   } catch (e) {
     if (typeof error === 'function') error(e && e.stack ? e.stack : String(e));
     else console.error('APLI COP function:', e);
