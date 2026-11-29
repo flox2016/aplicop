@@ -149,6 +149,8 @@ async function handleRequest({ req }) {
       case 'admin_login': return await adminLogin(body);
       case 'admin_data':  return await adminData(body);
       case 'admin_chat_add': return await adminChatAdd(body);
+      case 'user_data': return await userData(body);
+      case 'user_chat_add': return await userChatAdd(body);
 
       // ───── trámites ─────
       case 'tramite_auth': return await tramiteAuth(body);
@@ -272,6 +274,103 @@ async function listAllDocuments(db, collection, queries, max=500, startOffset=0)
     offset += r.documents.length;
   }
   return docs;
+}
+
+// Acceso de datos para la aplicación de usuarios. Cada tabla tiene alcance limitado por sesión.
+async function userData({ token='', table='', op='select', data={}, filters=[], limit=200, offset=0, orderBy='', descending=true, id='', conflict='' }) {
+  const user = await checkToken(token);
+  if (!user) return json({ data:null, error:'Sesión inválida.' }, 401);
+  const email = user.email.toLowerCase();
+  const aliases = { configuracion_del_bot:'config_bot' };
+  const name = aliases[String(table)] || String(table || '');
+  const allowed = new Set(['actualizaciones','conversaciones_chat','pedidos','presencia','config_bot','perfiles','conversaciones','grupos','solicitudes','alertas_bot']);
+  if (!allowed.has(name) || !T[name]) return json({ data:null, error:'Tabla no permitida.' }, 403);
+  if (name === 'actualizaciones' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
+  if (name === 'config_bot' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
+  const db = mkDB();
+  const docs = await listAllDocuments(db, T[name], buildQueries(filters), Math.max(1,Math.min(500,Number(limit)||200)), Math.max(0,Number(offset)||0));
+  const owns = d => {
+    if (name === 'actualizaciones' || name === 'config_bot') return true;
+    if (name === 'pedidos') return String(d.owner_email||'').toLowerCase() === email;
+    if (name === 'conversaciones') return String(d.usuario||'').toLowerCase() === email;
+    if (name === 'conversaciones_chat') return String(d.llave||'').split('|').map(x=>x.toLowerCase()).includes(email);
+    if (name === 'presencia') return true;
+    if (name === 'perfiles') return String(d.email||'').toLowerCase() === email;
+    if (name === 'grupos') {
+      let m=d.miembros||[]; if(typeof m==='string'){try{m=JSON.parse(m);}catch(_){m=[];}}
+      return String(d.creador||'').toLowerCase()===email || (Array.isArray(m)&&m.map(x=>String(x).toLowerCase()).includes(email));
+    }
+    if (name === 'solicitudes') return [d.de,d.para].some(x=>String(x||'').toLowerCase()===email);
+    if (name === 'alertas_bot') return String(d.usuario||'').toLowerCase()===email;
+    return false;
+  };
+  let rows = docs.filter(d => owns(d) && matchesFilters(d, filters));
+  if (name === 'presencia' && op !== 'select') {
+    data = { ...(data||{}), email };
+  }
+  if (op === 'select') {
+    if (orderBy) rows.sort((a,b)=>{const x=a[orderBy]??'',y=b[orderBy]??'';const c=x<y?-1:x>y?1:0;return descending?-c:c;});
+    return json({ data:rows.map(d=>({...d,id:d.$id})), total:rows.length, count:rows.length });
+  }
+  if (name === 'conversaciones_chat') {
+    const key=String(data.llave||'');
+    if (!key || !key.split('|').map(x=>x.toLowerCase()).includes(email)) return json({data:null,error:'Conversación no autorizada.'},403);
+    if (Array.isArray(data.mensajes)) data.mensajes=JSON.stringify(data.mensajes);
+    if (Array.isArray(data.participantes)) data.participantes=JSON.stringify(data.participantes);
+  }
+  if (name === 'pedidos') data = { ...(data||{}), owner_email:email };
+  if (name === 'conversaciones') data = { ...(data||{}), usuario:email };
+  if (name === 'perfiles') data = { ...(data||{}), email };
+  if (name === 'presencia') data = { ...(data||{}), email };
+  if (name === 'solicitudes' && ![data.de,data.para].some(x=>String(x||'').toLowerCase()===email)) return json({data:null,error:'Solicitud no autorizada.'},403);
+  if (name === 'alertas_bot' && String(data.usuario||'').toLowerCase()!==email) return json({data:null,error:'Alerta no autorizada.'},403);
+  if (op === 'insert') {
+    const created=await db.createDocument(DB_ID,T[name],ID.unique(),data||{});
+    return json({data:{...created,id:created.$id},total:1});
+  }
+  if (op === 'upsert') {
+    const field=String(conflict||'');
+    const existing=field?rows.find(d=>d[field]===data[field]):null;
+    if(existing){const updated=await db.updateDocument(DB_ID,T[name],existing.$id,data||{});return json({data:{...updated,id:updated.$id},total:1});}
+    const created=await db.createDocument(DB_ID,T[name],ID.unique(),data||{});
+    return json({data:{...created,id:created.$id},total:1});
+  }
+  if (op === 'update' || op === 'delete') {
+    const targets=rows.filter(d=>!id||d.$id===id), changed=[];
+    for(const d of targets){if(op==='delete') await db.deleteDocument(DB_ID,T[name],d.$id);else changed.push(await db.updateDocument(DB_ID,T[name],d.$id,data||{}));}
+    return json({data:changed.map(d=>({...d,id:d.$id})),total:targets.length});
+  }
+  return json({data:null,error:'Operación no permitida.'},400);
+}
+
+const userChatLocks = new Map();
+async function userChatAdd({ token='', key='', message={} }) {
+  const user=await checkToken(token);
+  if(!user) return json({ok:false,error:'Sesión inválida.'},401);
+  key=String(key||'');
+  const parts=key.split('|');
+  if(parts.length!==2 || !parts.map(x=>x.toLowerCase()).includes(user.email.toLowerCase()) || parts.includes('__admin__')===false && parts.some(x=>x.toLowerCase()!==user.email.toLowerCase() && x.indexOf('@')<0)) {
+    return json({ok:false,error:'Conversación no autorizada.'},403);
+  }
+  if(!message || typeof message!=='object' || Array.isArray(message) || String(message.from||'').toLowerCase()!==user.email.toLowerCase()) return json({ok:false,error:'Mensaje inválido.'},400);
+  const append=async()=>{
+    const db=mkDB();
+    const found=await db.listDocuments(DB_ID,T.conversaciones_chat,[Query.equal('llave',key),Query.limit(1)]);
+    const existing=found.documents[0]||null;
+    let messages=existing?existing.mensajes:[];
+    if(typeof messages==='string'){try{messages=JSON.parse(messages||'[]');}catch(_){messages=[];}}
+    if(!Array.isArray(messages)) messages=[];
+    if(message.id && messages.some(m=>String(m&&m.id||'')===String(message.id))) return json({ok:true,duplicate:true});
+    messages.push(message);
+    const row={mensajes:JSON.stringify(messages),participantes:JSON.stringify(parts),actualizado_en:new Date().toISOString()};
+    if(existing) await db.updateDocument(DB_ID,T.conversaciones_chat,existing.$id,row);
+    else await db.createDocument(DB_ID,T.conversaciones_chat,ID.unique(),{llave:key,...row});
+    return json({ok:true});
+  };
+  const prev=userChatLocks.get(key)||Promise.resolve();
+  const current=prev.then(append,append);
+  userChatLocks.set(key,current.then(()=>undefined,()=>undefined));
+  return current;
 }
 
 async function adminData({ token='', table='', op='select', data={}, filters=[], limit=500, offset=0, orderBy='', descending=true, id='', conflict='' }) {
