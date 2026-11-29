@@ -13,10 +13,10 @@
 //
 // Desplegá con: appwrite functions createDeployment --functionId=<id> --entrypoint=main.js --code=.
 
-const { Client, Databases, ID, Query } = require('node-appwrite');
+const { Client, TablesDB, ID, Query } = require('node-appwrite');
 
 const PROJECT_ID  = process.env.APPWRITE_FUNCTION_PROJECT_ID || '';
-const API_KEY     = process.env.APPWRITE_API_KEY || '';
+const API_KEY     = process.env.APPWRITE_FUNCTION_API_KEY || process.env.APPWRITE_API_KEY || '';
 const GROQ_KEY    = process.env.GROQ_API_KEY || '';
 const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
 const JWT_SECRET  = process.env.JWT_SECRET || '';
@@ -49,7 +49,28 @@ const enc = new TextEncoder();
 function mkClient() {
   return new Client().setEndpoint(AW_ENDPOINT).setProject(PROJECT_ID).setKey(API_KEY);
 }
-function mkDB() { return new Databases(mkClient()); }
+function mkDB() {
+  // APLI COP usa TablesDB (tablas/filas), no la API antigua Documents.
+  const tables = new TablesDB(mkClient());
+  return {
+    async listDocuments(databaseId, tableId, queries = []) {
+      const result = await tables.listRows({ databaseId, tableId, queries });
+      return { ...result, documents: result.rows || [] };
+    },
+    getDocument(databaseId, tableId, documentId) {
+      return tables.getRow({ databaseId, tableId, rowId: documentId });
+    },
+    createDocument(databaseId, tableId, documentId, data) {
+      return tables.createRow({ databaseId, tableId, rowId: documentId, data });
+    },
+    updateDocument(databaseId, tableId, documentId, data) {
+      return tables.updateRow({ databaseId, tableId, rowId: documentId, data });
+    },
+    deleteDocument(databaseId, tableId, documentId) {
+      return tables.deleteRow({ databaseId, tableId, rowId: documentId });
+    }
+  };
+}
 
 // ── JWT mínimo (HMAC-SHA256) ──
 async function sign(payload) {
