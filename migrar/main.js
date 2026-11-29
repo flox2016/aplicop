@@ -530,17 +530,32 @@ async function tramiteOAuthSession({ access_token='' }) {
 async function tramiteData({ token='', op='select', table='tramites', data={}, filters=[], id='' }) {
   const u = await checkToken(token);
   if (!u) return json({ data:null, error:'No autorizado' }, 401);
-  const collection = (table === 'tramites' || table === 'tramite_mensajes') ? table : '';
+
+  // La pantalla consulta usuarios para confirmar que la cuenta existe.
+  // Esa consulta es estrictamente de solo lectura y nunca devuelve password_hash.
+  const isUsersTable = table === 'usuarios';
+  const collection = isUsersTable ? 'usuarios' : ((table === 'tramites' || table === 'tramite_mensajes') ? table : '');
   if (!collection) return json({ data:null, error:'Colección no permitida' }, 400);
+  if (isUsersTable && op !== 'select') return json({ data:null, error:'La tabla usuarios es de solo lectura desde Trámites.' }, 403);
+
   const db = mkDB();
   const safeFilters = Array.isArray(filters) ? filters : [];
-  const queries = buildQueries(safeFilters);
+  const queries = isUsersTable
+    ? [Query.equal('email', u.email), Query.limit(1)]
+    : buildQueries(safeFilters);
   const docs = await listAllDocuments(db, collection, queries, 200);
   const own = docs.filter(d => {
-    const owner = String(d.owner_email || d.email || d.usuario || '').toLowerCase();
-    return owner === u.email && matchesFilters(d, safeFilters);
+    const owner = isUsersTable
+      ? String(d.email || '').toLowerCase()
+      : String(d.owner_email || d.email || d.usuario || '').toLowerCase();
+    return owner === u.email && (isUsersTable || matchesFilters(d, safeFilters));
   });
-  if (op === 'select') return json({ data:own.map(d => ({ ...d, id:d.$id })), total:own.length });
+  if (op === 'select') {
+    const rows = isUsersTable
+      ? own.map(d => ({ email:d.email, nombre:d.nombre || '', id:d.$id }))
+      : own.map(d => ({ ...d, id:d.$id }));
+    return json({ data:rows, total:rows.length });
+  }
   if (op === 'insert') {
     const row = { ...(data || {}) };
     if (collection === 'tramites') row.owner_email = u.email;
