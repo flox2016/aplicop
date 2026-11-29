@@ -588,12 +588,16 @@ var APLI_FN_URL='https://sfo.cloud.appwrite.io/v1/functions/6b03044b0003215cb803
 var APLI_PROJECT_ID='akjkf';
 var _adminToken=sessionStorage.getItem('ac_appwrite_admin_token')||'';
 async function adminCall(payload){
-  var r=await fetch(APLI_FN_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Appwrite-Project':APLI_PROJECT_ID},
-    body:JSON.stringify({body:JSON.stringify(payload),async:false,method:'POST',path:'/'})});
-  var ex=await r.json().catch(function(){return {};});
-  var d={};try{d=typeof ex.responseBody==='string'?JSON.parse(ex.responseBody):(ex.responseBody||{});}catch(e){}
-  if(!r.ok||(ex.responseStatusCode&&ex.responseStatusCode>=400))return {data:null,error:{message:d.error||'Error de Appwrite'},count:null};
-  return {data:d.data!==undefined?d.data:d,error:d.error?{message:d.error}:null,count:d.total!==undefined?d.total:d.count};
+  try{
+    var r=await fetch(APLI_FN_URL,{method:'POST',headers:{'Content-Type':'application/json','X-Appwrite-Project':APLI_PROJECT_ID},
+      body:JSON.stringify({body:JSON.stringify(payload),async:false,method:'POST',path:'/'})});
+    var ex=await r.json().catch(function(){return {};});
+    var status=Number(ex.responseStatusCode||r.status||0), raw=ex.responseBody, d={};
+    try{d=typeof raw==='string'?JSON.parse(raw):(raw||{});}catch(e){d={error:String(raw||'Respuesta inválida de Appwrite')};}
+    if(!r.ok||status>=400||ex.status==='failed')return {data:d,error:{message:d.error||ex.errors||('Appwrite respondió '+(status||'sin código'))},count:null};
+    if(d&&d.error)return {data:d,error:{message:d.error},count:d.total!==undefined?d.total:d.count};
+    return {data:d&&d.data!==undefined?d.data:d,error:null,count:d&&d.total!==undefined?d.total:(d&&d.count)};
+  }catch(e){return {data:null,error:{message:e&&e.message?e.message:'No se pudo conectar con Appwrite'},count:null};}
 }
 function adminQuery(table){
   var q={table:table,op:'select',data:null,filters:[],localFilters:[],limit:500,offset:0,orderBy:'',descending:true,one:false};
@@ -684,10 +688,10 @@ function tipoErr(e){
 }
 function errDB(e){
   var t=tipoErr(e);
-  if(t==='permiso') return 'la base no dio permiso. Falta correr el SQL nuevo (Misión 2 de la guía).';
-  if(t==='falta') return 'a la base le falta una tabla o columna. Falta correr el SQL nuevo (Misión 2 de la guía).';
-  if(t==='unica'||t==='repetida') return 'hay claves repetidas en la configuración del bot. Corré el SQL nuevo de la guía (Misión 2).';
-  if(t==='red') return 'no hay conexión con la base. Revisá internet.';
+  if(t==='permiso') return 'Appwrite rechazó la operación: revisá los permisos de ejecución y de la tabla.';
+  if(t==='falta') return 'No se encontró una tabla, columna o índice requerido en Appwrite.';
+  if(t==='unica'||t==='repetida') return 'Hay claves duplicadas en config_bot; revisá los valores de la columna clave.';
+  if(t==='red') return 'No hay conexión con Appwrite. Revisá internet y el estado de la función.';
   return String((e&&e.message)||e||'error desconocido');
 }
 function safeSrc(s){s=String(s||'');return (/^data:(image|video|application|text|audio)\//i.test(s)||/^https:\/\//i.test(s))?s:'';}
@@ -934,7 +938,7 @@ function loadUsers(force){
     });
   }
   function block(from){
-    var to=Math.min(from+999,end);
+    var to=Math.min(from+499,end);
     var q=SB.from(T_USERS).select('*',{count:'exact'});
     if(_userCol&&!_userOrderOff) q=q.order(_userCol,{ascending:true});   // mismo orden en todas las tandas
     return q.range(from,to).then(function(r){
@@ -992,18 +996,19 @@ function parseImgs(v){
   try{var a=JSON.parse(v);return Array.isArray(a)?a:[];}catch(e){return [];}
 }
 function sbPedToLocal(p){
-  var fecha=p.fecha||p.created_at||null;
+  var fecha=p.creado_en||p.actualizado_en||p.fecha||p.created_at||null;
+  var rowId=p.id!==undefined&&p.id!==null?p.id:(p.$id||null);
   return {
-    key:p.id!==undefined&&p.id!==null?['id',p.id]:['numero',p.numero],
-    icon:p.icon||'✨', name:p.app_name||p.titulo||'App',
-    desc:p.descripcion||'', style:p.style||'', phone:p.phone||'', email:p.email||'',
-    pay:p.pay||'Mercado Pago', price:p.precio||10000,
+    key:rowId!==null?['id',rowId]:['owner_email',p.owner_email],
+    icon:p.icon||'✨', name:p.tipo||p.app_name||p.titulo||'App',
+    desc:p.descripcion||'', style:p.estilo||p.style||'', phone:p.telefono||p.phone||'', email:p.owner_email||p.email||'',
+    pay:p.pay||'Mercado Pago', price:p.precio||p.price||10000,
     status:p.estado||'pending', credits:(p.credits!==undefined&&p.credits!==null)?p.credits:10,
     resolved:!!p.resolved||p.estado==='resolved', firstPurchase:!!p.first_purchase,
     imgs:parseImgs(p.imgs), arreglos:parseImgs(p.arreglos),
     date:fecha?new Date(fecha).toLocaleDateString('es-AR'):'',
-    sortKey:fecha?new Date(fecha).getTime():(Number(p.id)||Number(p.numero)||0),
-    _owner:(p.owner_email||'').toLowerCase(), _ownerName:p.owner_name||''
+    sortKey:fecha?new Date(fecha).getTime():(Number(rowId)||0),
+    _owner:(p.owner_email||'').toLowerCase(), _ownerName:p.owner_name||p.nombre||''
   };
 }
 function pedUid(p){return p.key[0]+':'+p.key[1];}
@@ -1701,7 +1706,6 @@ function doDeleteUser(){
     if(r.error){fail('No se pudo borrar: '+errDB(r.error));return;}
     if(!(r.data&&r.data.length)){fail('La base no borró nada (puede ser un permiso). Revisá las políticas de la tabla usuarios.');return;}
     var extra=[
-      SB.from(T_PRES).delete().eq('email',email),
       SB.from(T_PRES).delete().eq('email',email),
       SB.from('perfiles').delete().eq('email',email)
     ];
