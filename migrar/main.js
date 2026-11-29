@@ -31,6 +31,7 @@ const T = {
   usuarios:          'usuarios',
   pedidos:           'pedidos',
   conversaciones:    'conversaciones',
+  conversaciones_chat: 'conversaciones_chat',
   presencia:         'presencia',
   actualizaciones:   'actualizaciones',
   config_bot:        'config_bot',
@@ -147,6 +148,7 @@ async function handleRequest({ req }) {
       // ───── administración APLI COP ─────
       case 'admin_login': return await adminLogin(body);
       case 'admin_data':  return await adminData(body);
+      case 'admin_chat_add': return await adminChatAdd(body);
 
       // ───── trámites ─────
       case 'tramite_auth': return await tramiteAuth(body);
@@ -195,7 +197,7 @@ async function handleRequest({ req }) {
 //  admin_login y admin_data son acciones de la función.
 // ═══════════════════════════════════════════════
 const ADMIN_TABLES = new Set([
-  'usuarios','presencia','conversaciones','pedidos','actualizaciones',
+  'usuarios','presencia','conversaciones','conversaciones_chat','pedidos','actualizaciones',
   'config_bot','configuracion_del_bot','perfiles','grupos','solicitudes',
   'alertas_bot','subidos','tramites','tramite_mensajes'
 ]);
@@ -259,20 +261,20 @@ function matchesFilters(doc, filters) {
   });
 }
 
-async function listAllDocuments(db, collection, queries, max=500) {
+async function listAllDocuments(db, collection, queries, max=500, startOffset=0) {
   const docs = [];
-  let offset = 0;
+  let offset = Math.max(0, Number(startOffset) || 0);
   while (docs.length < max) {
     const take = Math.min(100, max - docs.length);
     const r = await db.listDocuments(DB_ID, collection, [...queries, Query.limit(take), Query.offset(offset)]);
     docs.push(...r.documents);
-    if (r.documents.length < take || docs.length >= r.total) break;
+    if (r.documents.length < take || offset + docs.length >= r.total) break;
     offset += r.documents.length;
   }
   return docs;
 }
 
-async function adminData({ token='', table='', op='select', data={}, filters=[], limit=500, orderBy='', descending=true, id='', conflict='' }) {
+async function adminData({ token='', table='', op='select', data={}, filters=[], limit=500, offset=0, orderBy='', descending=true, id='', conflict='' }) {
   const admin = await requireAdmin(token);
   if (!admin) return json({ data:null, total:0, error:'Sesión de administrador inválida.' }, 401);
   const collection = normalizeTable(table);
@@ -282,7 +284,7 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
   const queries = buildQueries(filters);
 
   if (op === 'select') {
-    let docs = await listAllDocuments(db, collection, queries, safeLimit);
+    let docs = await listAllDocuments(db, collection, queries, safeLimit, offset);
     docs = docs.filter(d => matchesFilters(d, filters));
     if (orderBy) docs.sort((a,b) => {
       const av = a[orderBy] ?? '', bv = b[orderBy] ?? '';
@@ -292,14 +294,18 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
     return json({ data:docs.map(d => ({ ...d, id:d.$id })), total:docs.length, count:docs.length });
   }
 
-  const docs = await listAllDocuments(db, collection, queries, 500);
+  const conflictField = String(conflict || '');
+  const conflictValue = conflictField ? (data || {})[conflictField] : undefined;
+  const lookupQueries = op === 'upsert' && conflictField && conflictValue !== undefined
+    ? [...queries, Query.equal(conflictField, conflictValue)] : queries;
+  const docs = await listAllDocuments(db, collection, lookupQueries, 500);
   const matched = docs.filter(d => matchesFilters(d, filters));
   if (op === 'insert') {
     const created = await db.createDocument(DB_ID, collection, ID.unique(), data || {});
     return json({ data:{ ...created, id:created.$id }, total:1 });
   }
   if (op === 'upsert') {
-    const field = String(conflict || (filters[0]?.field || ''));
+    const field = conflictField || String(filters[0]?.field || '');
     const value = field ? (data || {})[field] : undefined;
     const existing = field ? docs.find(d => d[field] === value) : null;
     if (existing) {
@@ -319,6 +325,50 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
     return json({ data:changed.map(d => ({ ...d, id:d.$id })), total:targets.length });
   }
   return json({ data:null, total:0, error:'Operación no permitida.' }, 400);
+}
+
+// Agrega un mensaje sin reemplazar los mensajes anteriores de la conversación.
+const adminChatLocks = new Map();
+async function adminChatAdd({ token='', key='', message={} }) {
+  const admin = await requireAdmin(token);
+  if (!admin) return json({ error:'Sesión de administrador inválida.' }, 401);
+  key = String(key || '');
+  const parts = key.split('|');
+  if (parts.length !== 2 || !parts.includes('__admin__') || !parts[0] || !parts[1]) {
+    return json({ error:'Clave de conversación inválida.' }, 400);
+  }
+  if (!message || typeof message !== 'object' || Array.isArray(message)) {
+    return json({ error:'Mensaje inválido.' }, 400);
+  }
+  const append = async () => {
+    const db = mkDB();
+    const found = await db.listDocuments(DB_ID, T.conversaciones_chat, [
+      Query.equal('llave', key), Query.limit(1)
+    ]);
+    const existing = found.documents[0] || null;
+    let messages = existing ? existing.mensajes : [];
+    if (typeof messages === 'string') {
+      try { messages = JSON.parse(messages || '[]'); } catch (_) { messages = []; }
+    }
+    if (!Array.isArray(messages)) messages = [];
+    const messageId = String(message.id || '');
+    if (messageId && messages.some(m => String(m && m.id || '') === messageId)) {
+      return json({ ok:true, duplicate:true });
+    }
+    messages.push(message);
+    const row = {
+      mensajes: messages,
+      participantes: parts,
+      actualizado_en: new Date().toISOString()
+    };
+    if (existing) await db.updateDocument(DB_ID, T.conversaciones_chat, existing.$id, row);
+    else await db.createDocument(DB_ID, T.conversaciones_chat, ID.unique(), { llave:key, ...row });
+    return json({ ok:true });
+  };
+  const previous = adminChatLocks.get(key) || Promise.resolve();
+  const current = previous.then(append, append);
+  adminChatLocks.set(key, current.then(() => undefined, () => undefined));
+  return current;
 }
 
 // ═══════════════════════════════════════════════
