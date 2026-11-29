@@ -591,19 +591,40 @@ function mostrarErrorOAuth(msg) {
   el.textContent = msg;
 }
 
-function iniciarOAuthAPLI() {
-  const buf = new Uint32Array(4);
-  crypto.getRandomValues(buf);
-  const state = Array.from(buf, x => x.toString(36)).join('');
-  sessionStorage.setItem('apli_oauth_state', state);
-  window.location.href = APLI_OAUTH.authorize
-    + '?authorize=1'
-    + '&client_id=' + encodeURIComponent(APLI_OAUTH.clientId)
-    + '&redirect_uri=' + encodeURIComponent(APLI_OAUTH.redirectUri)
-    + '&state=' + encodeURIComponent(state);
+function base64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
 
-// Se ejecuta al volver de APLI COP con ?code=...&state=...
+async function crearDesafioPKCE() {
+  const random = new Uint8Array(32);
+  crypto.getRandomValues(random);
+  const verifier = base64Url(random);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  return { verifier, challenge:base64Url(digest) };
+}
+
+function iniciarOAuthAPLI() {
+  crearDesafioPKCE().then(({verifier,challenge}) => {
+    const randomState = new Uint8Array(24);
+    crypto.getRandomValues(randomState);
+    const state = base64Url(randomState);
+    sessionStorage.setItem('apli_oauth_state', state);
+    sessionStorage.setItem('apli_oauth_verifier', verifier);
+    const url = new URL(APLI_OAUTH.authorize);
+    url.searchParams.set('authorize','1');
+    url.searchParams.set('client_id',APLI_OAUTH.clientId);
+    url.searchParams.set('redirect_uri',APLI_OAUTH.redirectUri);
+    url.searchParams.set('state',state);
+    url.searchParams.set('code_challenge',challenge);
+    url.searchParams.set('code_challenge_method','S256');
+    window.location.href = url.toString();
+  }).catch(error => {
+    console.error(error);
+    mostrarErrorOAuth('No se pudo iniciar el acceso seguro. Intentá de nuevo.');
+  });
+}
+
+// Canjea el código OAuth usando PKCE y crea una sesión limitada para Trámites.
 async function procesarRetornoOAuth() {
   const p = new URLSearchParams(window.location.search);
   const code = p.get('code');
@@ -613,27 +634,45 @@ async function procesarRetornoOAuth() {
 
   history.replaceState({}, '', window.location.pathname);
   const esperado = sessionStorage.getItem('apli_oauth_state');
+  const verifier = sessionStorage.getItem('apli_oauth_verifier');
   sessionStorage.removeItem('apli_oauth_state');
+  sessionStorage.removeItem('apli_oauth_verifier');
 
-  if (err || !code || !state || !esperado || state !== esperado) {
+  if (err || !code || !state || !esperado || state !== esperado || !verifier) {
     mostrarErrorOAuth('No se pudo validar el acceso con APLI COP. Intentá de nuevo.');
     return true;
   }
 
   try {
-    const r = await fetch(APLI_OAUTH.exchangeFn, {
+    const form = new URLSearchParams({
+      grant_type:'authorization_code',
+      code,
+      client_id:APLI_OAUTH.clientId,
+      redirect_uri:APLI_OAUTH.redirectUri,
+      code_verifier:verifier
+    });
+    const tokenResponse = await fetch(APLI_OAUTH.exchangeFn, {
       method:'POST',
       headers:{'Content-Type':'application/json','X-Appwrite-Project':APLI_PROJECT_ID},
-      body:JSON.stringify({body:JSON.stringify({action:'tramite_auth',code}),async:false,method:'POST',path:'/'})
+      body:JSON.stringify({body:form.toString(),headers:{'content-type':'application/x-www-form-urlencoded'},async:false,method:'POST',path:'/token'})
     });
-    const ex = await r.json();
-    const d = typeof ex.responseBody==='string' ? JSON.parse(ex.responseBody) : (ex.responseBody||{});
-    if (!r.ok || !d.email || !d.token) throw new Error(d.error || 'exchange_failed');
-    APLI_TRAMITE_TOKEN=d.token;
-    sessionStorage.setItem('apli_tramite_token',d.token);
-    await entrarConUsuarioAPLI(d.email, d.name);
+    const execution = await tokenResponse.json().catch(()=>({}));
+    const oauth = typeof execution.responseBody==='string' ? JSON.parse(execution.responseBody||'{}') : (execution.responseBody||{});
+    if (!tokenResponse.ok || (execution.responseStatusCode && execution.responseStatusCode >= 400) || !oauth.access_token) {
+      throw new Error(oauth.error_description || oauth.error || 'No se pudo canjear el código OAuth.');
+    }
+
+    const session = await apliCall({action:'tramite_oauth_session',access_token:oauth.access_token});
+    if (session.error || !session.data?.token || !session.data?.email) {
+      throw new Error(session.error?.message || session.data?.error || 'No se pudo crear la sesión de Trámites.');
+    }
+    APLI_TRAMITE_TOKEN=session.data.token;
+    sessionStorage.setItem('apli_tramite_token',APLI_TRAMITE_TOKEN);
+    await entrarConUsuarioAPLI(session.data.email,session.data.nombre);
   } catch (e) {
-    console.error(e);
+    console.error('OAuth Trámites:',e);
+    APLI_TRAMITE_TOKEN='';
+    sessionStorage.removeItem('apli_tramite_token');
     mostrarErrorOAuth('Error al validar con APLI COP. Intentá de nuevo.');
   }
   return true;
