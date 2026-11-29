@@ -154,6 +154,7 @@ async function handleRequest({ req }) {
 
       // ───── trámites ─────
       case 'tramite_auth': return await tramiteAuth(body);
+      case 'tramite_oauth_session': return await tramiteOAuthSession(body);
       case 'tramite_data': return await tramiteData(body);
 
       // ───── app-auth ─────
@@ -489,6 +490,40 @@ async function tramiteAuth({ token='' }) {
   const u = await checkToken(token);
   if (!u) return json({ ok:false, error:'Sesión inválida' }, 401);
   return json({ ok:true, email:u.email, nombre:u.nombre });
+}
+
+// Convierte un access_token OAuth válido, emitido específicamente para Trámites,
+// en una sesión JWT de APLI COP. El client_secret nunca se expone en el navegador.
+const TRAMITE_OAUTH_CLIENT_ID = 'apli_8db1991c06e0fb2ba389';
+async function tramiteOAuthSession({ access_token='' }) {
+  access_token = String(access_token || '').trim();
+  if (!access_token || !access_token.startsWith('aplit_')) {
+    return json({ ok:false, error:'Token OAuth inválido.' }, 401);
+  }
+  const db = mkDB();
+  const tokenRows = await db.listDocuments(DB_ID, T.oauth_tokens, [
+    Query.equal('token_hash', await sha256hex(access_token)), Query.limit(1)
+  ]);
+  const oauth = tokenRows.documents?.[0];
+  if (!oauth || oauth.revocado || !oauth.expira || new Date(oauth.expira).getTime() <= Date.now()) {
+    return json({ ok:false, error:'El acceso OAuth venció o fue revocado.' }, 401);
+  }
+  const apps = await db.listDocuments(DB_ID, T.oauth_apps, [
+    Query.equal('client_id', TRAMITE_OAUTH_CLIENT_ID), Query.limit(1)
+  ]);
+  const app = apps.documents?.[0];
+  if (!app || oauth.app_id !== app.$id) {
+    return json({ ok:false, error:'El token no pertenece a la aplicación Trámites.' }, 403);
+  }
+  const email = String(oauth.user_email || '').trim().toLowerCase();
+  if (!email) return json({ ok:false, error:'El token no identifica un usuario.' }, 401);
+  const sessionToken = await sign({
+    email,
+    nombre: String(oauth.user_name || ''),
+    tramite_oauth: true,
+    exp: Math.floor(Date.now()/1000) + 30*86400
+  });
+  return json({ ok:true, token:sessionToken, email, nombre:String(oauth.user_name || '') });
 }
 
 async function tramiteData({ token='', op='select', table='tramites', data={}, filters=[], id='' }) {
