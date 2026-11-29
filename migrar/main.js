@@ -4,7 +4,8 @@
 //
 // Variables que tenés que cargar en Appwrite > Functions > Variables:
 //   APPWRITE_FUNCTION_PROJECT_ID  (lo pone Appwrite solo)
-//   APPWRITE_API_KEY              (clave de servidor con permisos de bases de datos)
+//   APPWRITE_FUNCTION_API_KEY     (la genera Appwrite según los scopes de la función; no cargarla manualmente)
+//   APPWRITE_API_KEY              (opcional: clave propia del proyecto)
 //   GROQ_API_KEY                  clave de Groq
 //   reCAPTCHA_SECRET              clave secreta de reCAPTCHA v2
 //   BOT_DEFAULT_KEY               (opcional) clave de OpenAI u otro proveedor para imágenes
@@ -16,7 +17,9 @@
 const { Client, Databases, ID, Query } = require('node-appwrite');
 
 const PROJECT_ID  = process.env.APPWRITE_FUNCTION_PROJECT_ID || '';
-const API_KEY     = process.env.APPWRITE_API_KEY || '';
+// Appwrite genera esta clave para la función y le aplica los scopes configurados.
+// APPWRITE_API_KEY queda como alternativa si se usa una clave propia del proyecto.
+const API_KEY     = process.env.APPWRITE_FUNCTION_API_KEY || process.env.APPWRITE_API_KEY || '';
 const GROQ_KEY    = process.env.GROQ_API_KEY || '';
 const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
 const JWT_SECRET  = process.env.JWT_SECRET || '';
