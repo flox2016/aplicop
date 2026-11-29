@@ -737,7 +737,7 @@ function appwriteQuery(table){
   async function run(){
     var rows=Array.isArray(q.data)?q.data:[q.data||{}], results=[];
     for(var i=0;i<rows.length;i++){
-      var payload={action:'user_data',token:_sess.token,table:q.table,op:q.op,data:rows[i],filters:q.filters,limit:q.limit,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict};
+      var writeRow=Object.assign({},rows[i]);if(q.table==='conversaciones_chat'){if(Array.isArray(writeRow.mensajes))writeRow.mensajes=JSON.stringify(writeRow.mensajes);if(Array.isArray(writeRow.participantes))writeRow.participantes=JSON.stringify(writeRow.participantes);}var payload={action:'user_data',token:_sess.token,table:q.table,op:q.op,data:writeRow,filters:q.filters,limit:q.limit,offset:0,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict};
       var idf=q.filters.find(function(f){return f.field==='id'&&f.op==='equal';});if(idf)payload.id=String(idf.value);
       var out=await appwriteCall(payload);
       if(!out.ok)return {data:null,error:{message:(out.data&&out.data.error)||'Error de Appwrite',code:String(out.status)},count:null};
@@ -746,7 +746,7 @@ function appwriteQuery(table){
       if(q.op==='select'||q.op==='update'||q.op==='delete')break;
     }
     q.localFilters.forEach(function(f){results=results.filter(function(x){return String(x[f.field]||'').toLowerCase().indexOf(f.value)>=0;});});
-    if(q.table==='conversaciones')results=results.map(function(x){if(typeof x.mensajes==='string'){try{x.mensajes=JSON.parse(x.mensajes||'[]');}catch(e){x.mensajes=[];}}return x;});
+    if(q.table==='conversaciones'||q.table==='conversaciones_chat')results=results.map(function(x){['mensajes','participantes'].forEach(function(k){if(typeof x[k]==='string'){try{x[k]=JSON.parse(x[k]||'[]');}catch(e){x[k]=[];}}});return x;});
     return {data:q.one?(results[0]||null):results,error:null,count:results.length};
   }
   return api;
@@ -754,7 +754,7 @@ function appwriteQuery(table){
 var SB={from:appwriteQuery,rpc:function(name,args){if(name==='agregar_mensaje')return appwriteCall({action:'user_chat_add',token:_sess.token,key:args.p_llave,message:args.p_mensaje}).then(function(r){return {data:r.data,error:r.ok?null:{message:(r.data&&r.data.error)||'No se pudo enviar'}};});return Promise.resolve({error:{message:'Operación no disponible en Appwrite'}});},channel:function(){return {on:function(){return this;},subscribe:function(){return this;}};},removeChannel:function(){}};
 
 // Nombres de tablas (los mismos en la app de usuarios y en el admin)
-var T_USERS='usuarios', T_PRES='presencia', T_CHATS='conversaciones', T_PEDS='pedidos', T_UPD='actualizaciones', T_BOT='configuracion_del_bot';
+var T_USERS='usuarios', T_PRES='presencia', T_CHATS='conversaciones_chat', T_PEDS='pedidos', T_UPD='actualizaciones', T_BOT='config_bot';
 
 var _sbChannels = [];
 var _presence = {};
@@ -996,7 +996,7 @@ function doRegister(){
 function heartbeat(on){
   if(!CU) return;
   var t=new Date().toISOString();
-  sbSafe(T_PRES,'upsert',{'correo_electronico':CU.email,'en_linea':on,'ultima_vez_visto':t},{upsert:{onConflict:'correo_electronico'}});
+  sbSafe(T_PRES,'upsert',{'email':CU.email,'en_linea':on,'ultima_vez_visto':t},{upsert:{onConflict:'email'}});
   // La presencia se actualiza en la colección presencia mediante user_data.
 }
 
@@ -1044,7 +1044,7 @@ function loadPedidos(){
   });
 }
 
-function mapUpdate(n){return{id:new Date(n.created_at||Date.now()).getTime(),text:n.texto||'',type:n.tipo||'notif',date:n.date_str||'',time:n.time_str||''};}
+function mapUpdate(n){var raw=n.creado_en||n.$createdAt||Date.now();var d=new Date(raw);return{id:isNaN(d.getTime())?Date.now():d.getTime(),text:String(n.cuerpo||n.titulo||''),type:n.tipo||'notif',date:d.toLocaleDateString('es-AR'),time:d.toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'})};}
 function loadUpdates(){
   SB.from(T_UPD).select('*').then(function(r){
     if(r.error) return;
@@ -1140,10 +1140,10 @@ function startListeners(){
 // Bot config state
 var _botConfig={};
 function loadBotConfig(){
-  SB.from(T_BOT).select('llave,valor').then(function(r){
+  SB.from(T_BOT).select('clave,valor').then(function(r){
     if(r.error||!r.data) return;
     _botConfig={};
-    r.data.forEach(function(row){_botConfig[row.llave]=row.valor;});
+    r.data.forEach(function(row){_botConfig[row.clave||row.llave]=row.valor;});
     _botCfgAt=Date.now();
   });
 }
