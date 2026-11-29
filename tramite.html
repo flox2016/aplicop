@@ -462,7 +462,7 @@ const APLI_PROJECT_ID = "akjkf";
 
 
 // Cliente compatible con las consultas usadas por esta página, conectado a Appwrite.
-let APLI_COP_SECRET = sessionStorage.getItem('apli_cop_secret') || '';
+let APLI_TRAMITE_TOKEN = sessionStorage.getItem('apli_tramite_token') || '';
 async function apliCall(payload) {
   const r = await fetch(APLI_FN_URL, {
     method:'POST',
