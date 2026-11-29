@@ -325,14 +325,18 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   if (name === 'solicitudes' && ![data.de,data.para].some(x=>String(x||'').toLowerCase()===email)) return json({data:null,error:'Solicitud no autorizada.'},403);
   if (name === 'alertas_bot' && String(data.usuario||'').toLowerCase()!==email) return json({data:null,error:'Alerta no autorizada.'},403);
   if (op === 'insert') {
-    const created=await db.createDocument(DB_ID,T[name],ID.unique(),data||{});
+    const rowId = id ? String(id) : ID.unique();
+    if (id && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,35}$/.test(rowId)) return json({data:null,error:'Identificador inválido.'},400);
+    const created=await db.createDocument(DB_ID,T[name],rowId,data||{});
     return json({data:{...created,id:created.$id},total:1});
   }
   if (op === 'upsert') {
     const field=String(conflict||'');
     const existing=field?rows.find(d=>d[field]===data[field]):null;
     if(existing){const updated=await db.updateDocument(DB_ID,T[name],existing.$id,data||{});return json({data:{...updated,id:updated.$id},total:1});}
-    const created=await db.createDocument(DB_ID,T[name],ID.unique(),data||{});
+    const rowId = id ? String(id) : ID.unique();
+    if (id && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,35}$/.test(rowId)) return json({data:null,error:'Identificador inválido.'},400);
+    const created=await db.createDocument(DB_ID,T[name],rowId,data||{});
     return json({data:{...created,id:created.$id},total:1});
   }
   if (op === 'update' || op === 'delete') {
