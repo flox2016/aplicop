@@ -282,6 +282,11 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
   const db = mkDB();
   const safeLimit = Math.max(1, Math.min(500, Number(limit) || 100));
   const queries = buildQueries(filters);
+  // Appwrite define mensajes como String: normalizar cualquier array antes de escribir.
+  const writeData = { ...(data || {}) };
+  if (collection === T.conversaciones_chat && Array.isArray(writeData.mensajes)) {
+    writeData.mensajes = JSON.stringify(writeData.mensajes);
+  }
 
   if (op === 'select') {
     let docs = await listAllDocuments(db, collection, queries, safeLimit, offset);
@@ -301,18 +306,18 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
   const docs = await listAllDocuments(db, collection, lookupQueries, 500);
   const matched = docs.filter(d => matchesFilters(d, filters));
   if (op === 'insert') {
-    const created = await db.createDocument(DB_ID, collection, ID.unique(), data || {});
+    const created = await db.createDocument(DB_ID, collection, ID.unique(), writeData);
     return json({ data:{ ...created, id:created.$id }, total:1 });
   }
   if (op === 'upsert') {
     const field = conflictField || String(filters[0]?.field || '');
-    const value = field ? (data || {})[field] : undefined;
+    const value = field ? writeData[field] : undefined;
     const existing = field ? docs.find(d => d[field] === value) : null;
     if (existing) {
-      const updated = await db.updateDocument(DB_ID, collection, existing.$id, data || {});
+      const updated = await db.updateDocument(DB_ID, collection, existing.$id, writeData);
       return json({ data:{ ...updated, id:updated.$id }, total:1 });
     }
-    const created = await db.createDocument(DB_ID, collection, ID.unique(), data || {});
+    const created = await db.createDocument(DB_ID, collection, ID.unique(), writeData);
     return json({ data:{ ...created, id:created.$id }, total:1 });
   }
   if (op === 'update' || op === 'delete') {
@@ -357,7 +362,8 @@ async function adminChatAdd({ token='', key='', message={} }) {
     }
     messages.push(message);
     const row = {
-      mensajes: messages,
+      // La columna mensajes es String en Appwrite, no un atributo JSON.
+      mensajes: JSON.stringify(messages),
       participantes: parts,
       actualizado_en: new Date().toISOString()
     };
