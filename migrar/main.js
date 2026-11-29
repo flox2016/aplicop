@@ -284,8 +284,10 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
   const queries = buildQueries(filters);
   // Appwrite define mensajes como String: normalizar cualquier array antes de escribir.
   const writeData = { ...(data || {}) };
-  if (collection === T.conversaciones_chat && Array.isArray(writeData.mensajes)) {
-    writeData.mensajes = JSON.stringify(writeData.mensajes);
+  if (collection === T.conversaciones_chat) {
+    // Ambas columnas son String en Appwrite; el panel las maneja como arrays.
+    if (Array.isArray(writeData.mensajes)) writeData.mensajes = JSON.stringify(writeData.mensajes);
+    if (Array.isArray(writeData.participantes)) writeData.participantes = JSON.stringify(writeData.participantes);
   }
 
   if (op === 'select') {
@@ -300,7 +302,7 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
   }
 
   const conflictField = String(conflict || '');
-  const conflictValue = conflictField ? (data || {})[conflictField] : undefined;
+  const conflictValue = conflictField ? writeData[conflictField] : undefined;
   const lookupQueries = op === 'upsert' && conflictField && conflictValue !== undefined
     ? [...queries, Query.equal(conflictField, conflictValue)] : queries;
   const docs = await listAllDocuments(db, collection, lookupQueries, 500);
@@ -325,7 +327,7 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
     const changed = [];
     for (const d of targets) {
       if (op === 'delete') await db.deleteDocument(DB_ID, collection, d.$id);
-      else changed.push(await db.updateDocument(DB_ID, collection, d.$id, data || {}));
+      else changed.push(await db.updateDocument(DB_ID, collection, d.$id, writeData));
     }
     return json({ data:changed.map(d => ({ ...d, id:d.$id })), total:targets.length });
   }
@@ -364,7 +366,7 @@ async function adminChatAdd({ token='', key='', message={} }) {
     const row = {
       // La columna mensajes es String en Appwrite, no un atributo JSON.
       mensajes: JSON.stringify(messages),
-      participantes: parts,
+      participantes: JSON.stringify(parts),
       actualizado_en: new Date().toISOString()
     };
     if (existing) await db.updateDocument(DB_ID, T.conversaciones_chat, existing.$id, row);
