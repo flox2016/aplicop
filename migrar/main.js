@@ -137,7 +137,8 @@ async function handleRequest({ req }) {
 
   const path  = (req.path || '/').replace(/^\/+/,'');
   const action= body.action || path;
-  if (!PROJECT_ID || !API_KEY || !JWT_SECRET || JWT_SECRET.length < 32) return json({ error:'Configuración incompleta: revisá PROJECT_ID, API_KEY y JWT_SECRET (mínimo 32 caracteres).' }, 500);
+  const hasFunctionKey = !!(functionKeyStorage.getStore() || API_KEY);
+  if (!PROJECT_ID || !hasFunctionKey || !JWT_SECRET || JWT_SECRET.length < 32) return json({ error:'Configuración incompleta: revisá APPWRITE_FUNCTION_PROJECT_ID, la clave de función de Appwrite y JWT_SECRET (mínimo 32 caracteres).' }, 500);
 
   // ── Rutas públicas de OAuth (GET) ──
   if (path === 'token')    return await oauthToken(body, req);
