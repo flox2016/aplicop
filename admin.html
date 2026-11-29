@@ -581,7 +581,7 @@ body{font-family:Poppins,sans-serif;background:#0D0D0D;color:#fff;min-height:100
 // ══════════════════════════════════════════════════════════════
 // APLI COP — PANEL ADMIN
 // Usa las MISMAS tablas y el MISMO formato que la app de usuarios:
-//   usuarios · presencia · chats · pedidos · actualizaciones · configuracion_del_bot
+//   usuarios · presencia · chats · pedidos · actualizaciones · config_bot
 // ══════════════════════════════════════════════════════════════
 
 var APLI_FN_URL='https://sfo.cloud.appwrite.io/v1/functions/6b03044b0003215cb803/executions';
@@ -830,7 +830,7 @@ function runDiagnostico(){
     {n:'Leer pedidos', f:function(){return SB.from(T_PEDS).select('*').limit(1);}},
     {n:'Leer actualizaciones', f:function(){return SB.from(T_UPD).select('*').limit(1);}},
     {n:'Leer configuración del bot', f:function(){return SB.from(T_BOT).select('clave,valor').limit(1);}},
-    {n:'Leer chats (tabla conversaciones)', f:function(){return SB.from(T_CHATS).select('llave,mensajes,actualizado_en').limit(1);}},
+    {n:'Leer chats (tabla conversaciones_chat)', f:function(){return SB.from(T_CHATS).select('llave,mensajes,actualizado_en').limit(1);}},
     {n:'Función agregar_mensaje (mensajes que no se pisan)', f:function(){return SB.rpc('agregar_mensaje',{p_llave:'__admin__|__diagnostico__',p_mensaje:{id:'diag',type:'text',text:'prueba',from:ADMIN,time:''}}).then(function(r){if(!r.error) SB.from(T_CHATS).delete().eq('llave','__admin__|__diagnostico__').then(function(){});return r;});}},
     {n:'Guardar chats', f:function(){return SB.from(T_CHATS).upsert({llave:'__admin__|__diagnostico__',mensajes:[],participantes:['__admin__','__diagnostico__'],actualizado_en:ahora()},{onConflict:'llave'}).then(function(r){if(!r.error) SB.from(T_CHATS).delete().eq('llave','__admin__|__diagnostico__').then(function(){});return r;});}},
     {n:'Claves del bot sin repetir', f:function(){return SB.from(T_BOT).select('clave').then(function(r){
@@ -839,9 +839,9 @@ function runDiagnostico(){
       (r.data||[]).forEach(function(x){if(x.clave==null)return;vistas[x.clave]=(vistas[x.clave]||0)+1;if(vistas[x.clave]===2)rep.push(x.clave);});
       return rep.length?{error:{message:'Repetidas: '+rep.join(', ')}}:{};
     });}},
-    {n:'Guardar configuración del bot', f:function(){return SB.from(T_BOT).upsert({clave:'__diagnostico__',valor:ahora()},{onConflict:'clave'});}},
-    {n:'Guardar presencia', f:function(){return SB.from(T_PRES).upsert({email:'__diagnostico__',en_linea:false,ultima_vez_visto:ahora()},{onConflict:'email'});}},
-    {n:'Guardar usuarios (registrarse)', f:function(){return SB.from(T_USERS).upsert({email:'__diagnostico__',nombre:'diagnóstico',password_hash:'diagnostico'},{onConflict:'email'});}},
+    {n:'Guardar configuración del bot', f:function(){return SB.from(T_BOT).upsert({clave:'__diagnostico__',valor:ahora()},{onConflict:'clave'}).then(function(r){if(!r.error) SB.from(T_BOT).delete().eq('clave','__diagnostico__').then(function(){});return r;});}},
+    {n:'Guardar presencia', f:function(){return SB.from(T_PRES).upsert({email:'__diagnostico__',en_linea:false,ultima_vez_visto:ahora()},{onConflict:'email'}).then(function(r){if(!r.error) SB.from(T_PRES).delete().eq('email','__diagnostico__').then(function(){});return r;});}},
+    {n:'Guardar usuarios (registrarse)', f:function(){return SB.from(T_USERS).upsert({email:'__diagnostico__',nombre:'diagnóstico',password_hash:'diagnostico'},{onConflict:'email'}).then(function(r){if(!r.error) SB.from(T_USERS).delete().eq('email','__diagnostico__').then(function(){});return r;});}},
     {n:'Guardar pedidos', f:function(){return SB.from(T_PEDS).insert({owner_email:'__diagnostico__',descripcion:'prueba',estado:'pending'}).then(function(r){if(!r.error) SB.from(T_PEDS).delete().eq('owner_email','__diagnostico__').then(function(){});return r;});}},
     {n:'Publicar actualizaciones', f:function(){return SB.from(T_UPD).insert({titulo:'Diagnóstico',cuerpo:'prueba',tipo:'__diagnostico__',creado_en:ahora()}).then(function(r){if(!r.error) SB.from(T_UPD).delete().eq('tipo','__diagnostico__').then(function(){});return r;});}}
   ];
@@ -857,7 +857,7 @@ function runDiagnostico(){
     var malos=res.filter(function(x){return x.err;});
     mostrarAlertaDB(malos.length>0);
     if(!el) return;
-    el.innerHTML=(malos.length?'<div style="color:#F87171;font-size:.82rem;margin-bottom:6px">'+malos.length+' cosa'+(malos.length>1?'s':'')+' para arreglar. Corré el SQL nuevo (Misión 2 de la guía) y tocá "Revisar de nuevo".</div>'
+    el.innerHTML=(malos.length?'<div style="color:#F87171;font-size:.82rem;margin-bottom:6px">'+malos.length+' cosa'+(malos.length>1?'s':'')+' para arreglar. Revisá la configuración de Appwrite y tocá "Revisar de nuevo".</div>'
         :'<div style="color:#4ADE80;font-size:.82rem;margin-bottom:6px">Todo en orden: la base tiene lo que la app necesita.</div>')
       +res.map(function(x){
         return '<div class="diag-row"><span>'+(x.err?'❌':'✅')+'</span><div>'+esc(x.n)
@@ -1030,7 +1030,7 @@ function loadUpdates(){
 
 function loadBotConfig(){
   SB.from(T_BOT).select('clave,valor').then(function(r){
-    if(r.error){console.warn('configuracion_del_bot:',r.error.message);return;}
+    if(r.error){console.warn('config_bot:',r.error.message);return;}
     _botCfg={};
     (r.data||[]).forEach(function(row){_botCfg[row.clave]=row.valor;});
     if(botUnlocked) loadBotSettings();
@@ -1839,7 +1839,7 @@ function renderBadges(){
 }
 
 // ══════════════════════════════════════════════════════════════
-// BOT IA (configuración guardada en la tabla configuracion_del_bot)
+// BOT IA (configuración guardada en la tabla config_bot)
 // ══════════════════════════════════════════════════════════════
 var botUnlocked=false;
 function openBotPanel(el){
