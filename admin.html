@@ -596,7 +596,7 @@ async function adminCall(payload){
   return {data:d.data!==undefined?d.data:d,error:d.error?{message:d.error}:null,count:d.total!==undefined?d.total:d.count};
 }
 function adminQuery(table){
-  var q={table:table,op:'select',data:null,filters:[],localFilters:[],limit:500,orderBy:'',descending:true,one:false};
+  var q={table:table,op:'select',data:null,filters:[],localFilters:[],limit:500,offset:0,orderBy:'',descending:true,one:false};
   var api={
     select:function(){return api;},
     insert:function(row){q.op='insert';q.data=row;return api;},
@@ -615,6 +615,7 @@ function adminQuery(table){
     },
     order:function(field,opts){q.orderBy=field;q.descending=!(opts&&opts.ascending);return api;},
     limit:function(n){q.limit=n;return api;},
+    range:function(from,to){q.offset=Math.max(0,Number(from)||0);q.limit=Math.max(1,(Number(to)||0)-q.offset+1);return api;},
     maybeSingle:function(){q.one=true;q.maybe=true;return api;},
     single:function(){q.one=true;return api;},
     then:function(resolve,reject){return run().then(resolve,reject);},
@@ -623,7 +624,7 @@ function adminQuery(table){
   async function run(){
     var sendData=q.data||{};if(q.table==='conversaciones'&&Array.isArray(sendData.mensajes))sendData=Object.assign({},sendData,{mensajes:JSON.stringify(sendData.mensajes)});
     var payload={action:'admin_data',token:_adminToken,table:q.table,op:q.op,data:sendData,filters:q.filters,
-      limit:q.limit,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict||''};
+      limit:q.limit,offset:q.offset,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict||''};
     var idf=q.filters.find(function(f){return f.field==='id'&&f.op==='equal';});
     if(idf)payload.id=String(idf.value);
     var r=await adminCall(payload), rows=Array.isArray(r.data)?r.data:(r.data?[r.data]:[]);
@@ -643,7 +644,7 @@ var SB={
   removeChannel:function(){}
 };
 
-var T_USERS='usuarios', T_PRES='presencia', T_CHATS='conversaciones', T_PEDS='pedidos', T_UPD='actualizaciones', T_BOT='configuracion_del_bot';
+var T_USERS='usuarios', T_PRES='presencia', T_CHATS='conversaciones_chat', T_PEDS='pedidos', T_UPD='actualizaciones', T_BOT='config_bot';
 var ADMIN='__admin__';
 
 // PIN y clave del bot guardados como "huella" (hash): ya no se pueden leer mirando el código.
@@ -828,21 +829,21 @@ function runDiagnostico(){
     {n:'Leer presencia (quién está en línea)', f:function(){return SB.from(T_PRES).select('*').limit(1);}},
     {n:'Leer pedidos', f:function(){return SB.from(T_PEDS).select('*').limit(1);}},
     {n:'Leer actualizaciones', f:function(){return SB.from(T_UPD).select('*').limit(1);}},
-    {n:'Leer configuración del bot', f:function(){return SB.from(T_BOT).select('llave,valor').limit(1);}},
+    {n:'Leer configuración del bot', f:function(){return SB.from(T_BOT).select('clave,valor').limit(1);}},
     {n:'Leer chats (tabla conversaciones)', f:function(){return SB.from(T_CHATS).select('llave,mensajes,actualizado_en').limit(1);}},
-    {n:'Función agregar_mensaje (mensajes que no se pisan)', f:function(){return SB.rpc('agregar_mensaje',{p_llave:'__diagnostico__',p_mensaje:{id:'diag',type:'text',text:'prueba',from:'__diagnostico__',time:''}});}},
-    {n:'Guardar chats', f:function(){return SB.from(T_CHATS).upsert({llave:'__diagnostico__',mensajes:[],participantes:[],actualizado_en:ahora()},{onConflict:'llave'});}},
-    {n:'Claves del bot sin repetir', f:function(){return SB.from(T_BOT).select('llave').then(function(r){
+    {n:'Función agregar_mensaje (mensajes que no se pisan)', f:function(){return SB.rpc('agregar_mensaje',{p_llave:'__admin__|__diagnostico__',p_mensaje:{id:'diag',type:'text',text:'prueba',from:ADMIN,time:''}}).then(function(r){if(!r.error) SB.from(T_CHATS).delete().eq('llave','__admin__|__diagnostico__').then(function(){});return r;});}},
+    {n:'Guardar chats', f:function(){return SB.from(T_CHATS).upsert({llave:'__admin__|__diagnostico__',mensajes:[],participantes:['__admin__','__diagnostico__'],actualizado_en:ahora()},{onConflict:'llave'}).then(function(r){if(!r.error) SB.from(T_CHATS).delete().eq('llave','__admin__|__diagnostico__').then(function(){});return r;});}},
+    {n:'Claves del bot sin repetir', f:function(){return SB.from(T_BOT).select('clave').then(function(r){
       if(r.error) return r;
       var vistas={},rep=[];
-      (r.data||[]).forEach(function(x){if(x.llave==null)return;vistas[x.llave]=(vistas[x.llave]||0)+1;if(vistas[x.llave]===2)rep.push(x.llave);});
+      (r.data||[]).forEach(function(x){if(x.clave==null)return;vistas[x.clave]=(vistas[x.clave]||0)+1;if(vistas[x.clave]===2)rep.push(x.clave);});
       return rep.length?{error:{message:'Repetidas: '+rep.join(', ')}}:{};
     });}},
-    {n:'Guardar configuración del bot', f:function(){return SB.from(T_BOT).upsert({llave:'__diagnostico__',valor:ahora()},{onConflict:'llave'});}},
-    {n:'Guardar presencia', f:function(){return SB.from(T_PRES).upsert({correo_electronico:'__diagnostico__',en_linea:false,ultima_vez_visto:ahora()},{onConflict:'correo_electronico'});}},
-    {n:'Guardar usuarios (registrarse)', f:function(){return SB.from(T_USERS).upsert({'correo electronico':'__diagnostico__',nombre:'diagnóstico'},{onConflict:'correo electronico'});}},
+    {n:'Guardar configuración del bot', f:function(){return SB.from(T_BOT).upsert({clave:'__diagnostico__',valor:ahora()},{onConflict:'clave'});}},
+    {n:'Guardar presencia', f:function(){return SB.from(T_PRES).upsert({email:'__diagnostico__',en_linea:false,ultima_vez_visto:ahora()},{onConflict:'email'});}},
+    {n:'Guardar usuarios (registrarse)', f:function(){return SB.from(T_USERS).upsert({email:'__diagnostico__',nombre:'diagnóstico',password_hash:'diagnostico'},{onConflict:'email'});}},
     {n:'Guardar pedidos', f:function(){return SB.from(T_PEDS).insert({owner_email:'__diagnostico__',descripcion:'prueba',estado:'pending'}).then(function(r){if(!r.error) SB.from(T_PEDS).delete().eq('owner_email','__diagnostico__').then(function(){});return r;});}},
-    {n:'Publicar actualizaciones', f:function(){return SB.from(T_UPD).insert({texto:'prueba',tipo:'__diagnostico__'}).then(function(r){if(!r.error) SB.from(T_UPD).delete().eq('tipo','__diagnostico__').then(function(){});return r;});}}
+    {n:'Publicar actualizaciones', f:function(){return SB.from(T_UPD).insert({titulo:'Diagnóstico',cuerpo:'prueba',tipo:'__diagnostico__',creado_en:ahora()}).then(function(r){if(!r.error) SB.from(T_UPD).delete().eq('tipo','__diagnostico__').then(function(){});return r;});}}
   ];
   var res=[], i=0, el=document.getElementById('diag-list');
   if(el) el.innerHTML='<div style="color:#9CA3AF;font-size:.82rem">Revisando…</div>';
@@ -896,7 +897,7 @@ function startAdminListeners(){
   _sbChannels.push(SB.channel('adm-bot').on('postgres_changes',{event:'*',schema:'public',table:T_BOT},function(){loadBotConfig();}).subscribe());
   _sbChannels.push(SB.channel('adm-alertas').on('postgres_changes',{event:'*',schema:'public',table:'alertas_bot'},function(){loadAlerts();}).subscribe());
   _sbChannels.push(SB.channel('adm-pres').on('postgres_changes',{event:'*',schema:'public',table:T_PRES},function(payload){
-    var p=payload.new||{}; var e=p.correo_electronico||p.email||''; if(!e) return;
+    var p=payload.new||{}; var e=p.email||''; if(!e) return;
     _presence[e]={online:!!p.en_linea,lastSeen:p.ultima_vez_visto?new Date(p.ultima_vez_visto).getTime():Date.now()};
     renderPresenceViews();
   }).subscribe());
@@ -917,7 +918,7 @@ function startAdminListeners(){
 
 // Usuarios: se muestran de a 10.000 (Appwrite limita los resultados por consulta, por eso se junta en tandas)
 var USERS_PAGE=10000, _usersPage=0, _usersTotal=0, _userCol=null, _userOrderOff=false, _usersAt=0, _usersLoading=false, _usersQ='', _utTimer=null, _utRun=0;
-function userEmailOf(u){return String(u['correo electronico']||u['correo_electronico']||u.email||'').toLowerCase();}
+function userEmailOf(u){return String(u.email||u['correo_electronico']||u['correo electronico']||'').toLowerCase();}
 function fmtN(n){return Number(n||0).toLocaleString('es-AR');}
 function loadUsers(force){
   if(_usersLoading||!SB) return;
@@ -929,7 +930,7 @@ function loadUsers(force){
     if(_userCol) return Promise.resolve();
     return SB.from(T_USERS).select('*').limit(1).then(function(r){
       var row=r.data&&r.data[0];
-      if(row) _userCol=['correo electronico','correo_electronico','email'].filter(function(k){return k in row;})[0]||null;
+      if(row) _userCol=['email'].filter(function(k){return k in row;})[0]||null;
     });
   }
   function block(from){
@@ -967,7 +968,7 @@ function loadPresence(){
   SB.from(T_PRES).select('*').then(function(r){
     if(r.error) return;
     (r.data||[]).forEach(function(p){
-      var e=p.correo_electronico||p.email||''; if(!e) return;
+      var e=p.email||''; if(!e) return;
       _presence[e]={online:!!p.en_linea,lastSeen:p.ultima_vez_visto?new Date(p.ultima_vez_visto).getTime():0};
     });
     renderPresenceViews();
@@ -1021,17 +1022,17 @@ function loadUpdates(){
   SB.from(T_UPD).select('*').then(function(r){
     if(r.error){console.warn('actualizaciones:',r.error.message);return;}
     _updates=(r.data||[]).filter(function(n){return n.tipo!=='__diagnostico__';}).map(function(n){
-      return {rowId:n.id, created:n.created_at, ts:new Date(n.created_at||0).getTime()||0, text:n.texto||'', type:n.tipo||'notif', date:n.date_str||'', time:n.time_str||''};
+      return {rowId:n.id, created:n.creado_en, ts:new Date(n.creado_en||0).getTime()||0, text:n.cuerpo||n.titulo||'', type:n.tipo||'notif', date:n.creado_en?new Date(n.creado_en).toLocaleDateString('es-AR'):'', time:n.creado_en?new Date(n.creado_en).toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit'}):''};
     }).sort(function(a,b){return b.ts-a.ts;}).slice(0,100);
     renderUpdates();
   });
 }
 
 function loadBotConfig(){
-  SB.from(T_BOT).select('llave,valor').then(function(r){
+  SB.from(T_BOT).select('clave,valor').then(function(r){
     if(r.error){console.warn('configuracion_del_bot:',r.error.message);return;}
     _botCfg={};
-    (r.data||[]).forEach(function(row){_botCfg[row.llave]=row.valor;});
+    (r.data||[]).forEach(function(row){_botCfg[row.clave]=row.valor;});
     if(botUnlocked) loadBotSettings();
   });
 }
@@ -1101,7 +1102,7 @@ function loadAdminChats(full){
       SB.from(T_CHATS).select('llave,mensajes').like('llave','%'+ADMIN+'%').then(function(r2){
         if(r2.error){chatFallo(r2.error);return;}
         _chatFails=0;
-        (r2.data||[]).forEach(function(row){if(String(row.llave).split('|').indexOf(ADMIN)>=0) applyAdminChat(row.llave,row.mensajes||[]);});
+        (r2.data||[]).forEach(function(row){if(String(row.llave).split('|').indexOf(ADMIN)>=0) applyAdminChat(row.llave,typeof row.mensajes==='string'?(function(){try{return JSON.parse(row.mensajes||'[]');}catch(e){return [];}})():(row.mensajes||[]));});
         _firstChatLoad=false;
       });
       return;
@@ -1111,7 +1112,7 @@ function loadAdminChats(full){
     (r.data||[]).forEach(function(row){
       if(String(row.llave).split('|').indexOf(ADMIN)<0) return;
       var stamp=String(row.actualizado_en||'');
-      if(full&&row.mensajes){_chatStamp[row.llave]=stamp;applyAdminChat(row.llave,row.mensajes||[]);return;}
+      if(full&&row.mensajes){_chatStamp[row.llave]=stamp;applyAdminChat(row.llave,typeof row.mensajes==='string'?(function(){try{return JSON.parse(row.mensajes||'[]');}catch(e){return [];}})():(row.mensajes||[]));return;}
       if(_chatStamp[row.llave]!==stamp||!stamp) changedKeys.push(row.llave);
       _chatStamp[row.llave]=stamp;
     });
@@ -1119,7 +1120,7 @@ function loadAdminChats(full){
     if(!changedKeys.length) return;
     SB.from(T_CHATS).select('llave,mensajes').in('llave',changedKeys).then(function(r3){
       if(r3.error) return;
-      (r3.data||[]).forEach(function(row){applyAdminChat(row.llave,row.mensajes||[]);});
+      (r3.data||[]).forEach(function(row){applyAdminChat(row.llave,typeof row.mensajes==='string'?(function(){try{return JSON.parse(row.mensajes||'[]');}catch(e){return [];}})():(row.mensajes||[]));});
     });
   });
 }
@@ -1128,7 +1129,7 @@ function loadOneChat(email){
   var key=getChatKey(ADMIN,email);
   SB.from(T_CHATS).select('mensajes').eq('llave',key).maybeSingle().then(function(r){
     if(r.error) return;
-    applyAdminChat(key,(r.data&&r.data.mensajes)||[]);
+    var messages=(r.data&&r.data.mensajes)||[]; if(typeof messages==='string'){try{messages=JSON.parse(messages||'[]');}catch(e){messages=[];}} applyAdminChat(key,messages);
     renderAdminConvo();
   });
 }
@@ -1172,7 +1173,7 @@ function flushChat(email,key,attempt){
   var ids=[];
   SB.from(T_CHATS).select('mensajes').eq('llave',key).maybeSingle().then(function(r){
     if(r.error) throw r.error;
-    var server=(r.data&&r.data.mensajes)||[];
+    var server=(r.data&&r.data.mensajes)||[]; if(typeof server==='string'){try{server=JSON.parse(server||'[]');}catch(e){server=[];}}
     var out=_outbox[key]||{}; ids=Object.keys(out);
     var merged=mergeMsgs(server,ids.map(function(i){return out[i];}));
     return sbSafe(T_CHATS,'upsert',{llave:key,mensajes:merged,participantes:[ADMIN,email],actualizado_en:new Date().toISOString()},{upsert:{onConflict:'llave'}});
@@ -1182,7 +1183,7 @@ function flushChat(email,key,attempt){
   }).then(function(){
     return SB.from(T_CHATS).select('mensajes').eq('llave',key).maybeSingle();
   }).then(function(r3){
-    var list=(r3.data&&r3.data.mensajes)||[]; var have={};
+    var list=(r3.data&&r3.data.mensajes)||[]; if(typeof list==='string'){try{list=JSON.parse(list||'[]');}catch(e){list=[];}} var have={};
     list.forEach(function(m){have[msgKey(m)]=1;});
     var ok=ids.filter(function(i){return have[i];});
     markSent(email,key,ok); applyAdminChat(key,list);
@@ -1696,11 +1697,11 @@ function doDeleteUser(){
   var delChat=document.getElementById('du-chat').checked, delPeds=document.getElementById('du-peds').checked;
   ok.disabled=true; er.textContent='';
   var fail=function(t){er.textContent=t;ok.disabled=false;};
-  SB.from(T_USERS).delete().eq(_userCol||'correo electronico',email).select().then(function(r){
+  SB.from(T_USERS).delete().eq(_userCol||'email',email).select().then(function(r){
     if(r.error){fail('No se pudo borrar: '+errDB(r.error));return;}
     if(!(r.data&&r.data.length)){fail('La base no borró nada (puede ser un permiso). Revisá las políticas de la tabla usuarios.');return;}
     var extra=[
-      SB.from(T_PRES).delete().eq('correo_electronico',email),
+      SB.from(T_PRES).delete().eq('email',email),
       SB.from(T_PRES).delete().eq('email',email),
       SB.from('perfiles').delete().eq('email',email)
     ];
@@ -1792,7 +1793,7 @@ function publishUpdate(){
   if(!text){toast('❌','Escribí un mensaje primero');return;}
   var type=document.getElementById('upd-type').value;
   _publishing=true;
-  sbSafe(T_UPD,'insert',{texto:text,tipo:type,date_str:nowD(),time_str:nowT()}).then(function(r){
+  sbSafe(T_UPD,'insert',{titulo:text.slice(0,80),cuerpo:text,tipo:type,creado_en:new Date().toISOString()}).then(function(r){
     _publishing=false;
     if(r.error){toast('❌','No se pudo publicar: '+errDB(r.error));return;}
     document.getElementById('upd-text').value='';
@@ -1805,7 +1806,7 @@ function deleteUpdate(i){
   if(!confirm('¿Borrar esta actualización?')) return;
   var q=SB.from(T_UPD).delete();
   if(u.rowId!==undefined&&u.rowId!==null) q=q.eq('id',u.rowId);
-  else if(u.created) q=q.eq('created_at',u.created);
+  else if(u.created) q=q.eq('creado_en',u.created);
   else {toast('❌','No se puede identificar esta actualización');return;}
   q.then(function(r){
     if(r.error){toast('❌','No se pudo borrar: '+errDB(r.error));return;}
@@ -1871,7 +1872,7 @@ function hideBotContent(){
 function lockBot(){botUnlocked=false;hideBotContent();toast('🔒','Panel bloqueado');}
 
 function saveBotConfig(key,value,okMsg){
-  return sbSafe(T_BOT,'upsert',{llave:key,valor:value},{upsert:{onConflict:'llave'}}).then(function(r){
+  return sbSafe(T_BOT,'upsert',{clave:key,valor:value},{upsert:{onConflict:'clave'}}).then(function(r){
     if(r.error){toast('❌','No se pudo guardar: '+errDB(r.error));return false;}
     _botCfg[key]=value; if(okMsg) toast('✅',okMsg); loadBotStats(); return true;
   });
