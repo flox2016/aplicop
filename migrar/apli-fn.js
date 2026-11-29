@@ -4,7 +4,8 @@
 //
 // Variables que tenés que cargar en Appwrite > Functions > Variables:
 //   APPWRITE_FUNCTION_PROJECT_ID  (lo pone Appwrite solo)
-//   APPWRITE_API_KEY              (clave de servidor con permisos de bases de datos)
+//   APPWRITE_FUNCTION_API_KEY     (la genera Appwrite según los scopes de la función; no cargarla manualmente)
+//   APPWRITE_API_KEY              (opcional: clave propia del proyecto)
 //   GROQ_API_KEY                  clave de Groq
 //   reCAPTCHA_SECRET              clave secreta de reCAPTCHA v2
 //   BOT_DEFAULT_KEY               (opcional) clave de OpenAI u otro proveedor para imágenes
@@ -13,14 +14,16 @@
 //
 // Desplegá con: appwrite functions createDeployment --functionId=<id> --entrypoint=main.js --code=.
 
-import { Client, Databases, ID, Query } from 'https://deno.land/x/appwrite@11.1.0/mod.ts';
+const { Client, Databases, ID, Query } = require('node-appwrite');
 
-const PROJECT_ID  = Deno.env.get('APPWRITE_FUNCTION_PROJECT_ID') || '';
-const API_KEY     = Deno.env.get('APPWRITE_API_KEY') || '';
-const GROQ_KEY    = Deno.env.get('GROQ_API_KEY') || '';
-const RC_SECRET   = Deno.env.get('reCAPTCHA_SECRET') || '';
-const JWT_SECRET  = Deno.env.get('JWT_SECRET') || '';
-const ADMIN_EMAIL = (Deno.env.get('ADMIN_EMAIL') || '').toLowerCase();
+const PROJECT_ID  = process.env.APPWRITE_FUNCTION_PROJECT_ID || '';
+// Appwrite genera esta clave para la función y le aplica los scopes configurados.
+// APPWRITE_API_KEY queda como alternativa si se usa una clave propia del proyecto.
+const API_KEY     = process.env.APPWRITE_FUNCTION_API_KEY || process.env.APPWRITE_API_KEY || '';
+const GROQ_KEY    = process.env.GROQ_API_KEY || '';
+const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
+const JWT_SECRET  = process.env.JWT_SECRET || '';
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').toLowerCase();
 const AW_ENDPOINT = 'https://sfo.cloud.appwrite.io/v1';
 const DB_ID       = 'aplicop';   // ID del database en Appwrite (ver instrucciones)
 
@@ -77,6 +80,15 @@ async function sha256hex(s) {
 }
 function rand(n) { const a=new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a).map(x=>x.toString(16).padStart(2,'0')).join(''); }
 
+
+// Node.js 22 / Appwrite request compatibility
+function getHeader(req, name) {
+  const headers = req.headers || {};
+  if (typeof headers.get === 'function') return headers.get(name) || '';
+  const key = Object.keys(headers).find(k => k.toLowerCase() === name.toLowerCase());
+  return key ? String(headers[key]) : '';
+}
+
 // ── Helpers de respuesta ──
 const CORS = { 'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'content-type,authorization,x-appwrite-key', 'Access-Control-Allow-Methods':'POST,GET,OPTIONS' };
 function json(d, status=200) { return new Response(JSON.stringify(d), { status, headers:{ ...CORS, 'Content-Type':'application/json', 'Cache-Control':'no-store' }}); }
@@ -92,8 +104,8 @@ async function checkToken(tok) {
 // ───────────────────────────────────────────────
 //  ROUTER
 // ───────────────────────────────────────────────
-export default async ({ req, res }) => {
-  if (req.method === 'OPTIONS') return res.send('', 204, CORS);
+async function handleRequest({ req }) {
+  if (req.method === 'OPTIONS') return json({}, 204);
 
   let body = {};
   try { body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {}); } catch(_){}
@@ -583,8 +595,8 @@ async function oaAuthorizeDeny({token='',client_id='',redirect_uri='',state=''})
 async function oauthToken(body, req) {
   let p={};
   if(typeof body==='object'&&body.grant_type) p=body;
-  else try { for(const[k,v] of new URLSearchParams(await req.text?.()||'')) p[k]=v; } catch(_){}
-  const basic=(req.headers?.get?.('authorization')||'');
+  else try { for(const[k,v] of new URLSearchParams(typeof req.body === 'string' ? req.body : '')) p[k]=v; } catch(_){}
+  const basic=getHeader(req, 'authorization');
   if(basic.toLowerCase().startsWith('basic ')){
     try{const[i,s]=atob(basic.slice(6)).split(':');p.client_id=p.client_id||i;p.client_secret=p.client_secret||s;}catch(_){}
   }
@@ -620,7 +632,7 @@ async function oauthToken(body, req) {
 }
 
 async function oauthUserinfo(req) {
-  const h=(req.headers?.get?.('authorization')||'');
+  const h=getHeader(req, 'authorization');
   const tok=h.toLowerCase().startsWith('bearer ')?h.slice(7).trim():'';
   if(!tok)return oaErr('invalid_token','Falta el access_token',401);
   const db=mkDB(),r=await db.listDocuments(DB_ID,T.oauth_tokens,[Query.equal('token_hash',await sha256hex(tok)),Query.limit(1)]);
@@ -628,3 +640,20 @@ async function oauthUserinfo(req) {
   if(!t||t.revocado||new Date(t.expira).getTime()<Date.now())return oaErr('invalid_token','Token inválido o vencido',401);
   return json({sub:t.user_email,email:t.user_email,name:t.user_name||''});
 }
+
+
+// Appwrite Functions Node.js 22 entry point.
+// The original business logic returns Web Response objects; this adapter
+// forwards their status, headers and body through Appwrite's response API.
+module.exports = async ({ req, res, log, error }) => {
+  try {
+    const result = await handleRequest({ req });
+    const responseBody = await result.text();
+    const responseHeaders = Object.fromEntries(result.headers.entries());
+    return res.send(responseBody, result.status, responseHeaders);
+  } catch (e) {
+    if (typeof error === 'function') error(e && e.stack ? e.stack : String(e));
+    else console.error('APLI COP function:', e);
+    return res.json({ error: 'Error interno de la función APLI COP' }, 500);
+  }
+};
