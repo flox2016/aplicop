@@ -737,7 +737,7 @@ function appwriteQuery(table){
   async function run(){
     var rows=Array.isArray(q.data)?q.data:[q.data||{}], results=[];
     for(var i=0;i<rows.length;i++){
-      var writeRow=Object.assign({},rows[i]);if(q.table==='conversaciones_chat'){if(Array.isArray(writeRow.mensajes))writeRow.mensajes=JSON.stringify(writeRow.mensajes);if(Array.isArray(writeRow.participantes))writeRow.participantes=JSON.stringify(writeRow.participantes);}var payload={action:'user_data',token:_sess.token,table:q.table,op:q.op,data:writeRow,filters:q.filters,limit:q.limit,offset:0,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict};
+      var writeRow=Object.assign({},rows[i]),requestedId=writeRow.id;delete writeRow.id;if(q.table==='conversaciones_chat'){if(Array.isArray(writeRow.mensajes))writeRow.mensajes=JSON.stringify(writeRow.mensajes);if(Array.isArray(writeRow.participantes))writeRow.participantes=JSON.stringify(writeRow.participantes);}var payload={action:'user_data',token:_sess.token,table:q.table,op:q.op,data:writeRow,filters:q.filters,limit:q.limit,offset:0,orderBy:q.orderBy,descending:q.descending,conflict:q.conflict,id:(q.op==='insert'||q.op==='upsert')?String(requestedId||''):''};
       var idf=q.filters.find(function(f){return f.field==='id'&&f.op==='equal';});if(idf)payload.id=String(idf.value);
       var out=await appwriteCall(payload);
       if(!out.ok)return {data:null,error:{message:(out.data&&out.data.error)||'Error de Appwrite',code:String(out.status)},count:null};
@@ -1410,12 +1410,12 @@ function parseImgs(v){
   try{var a=JSON.parse(v);return Array.isArray(a)?a:[];}catch(e){return [];}
 }
 function sbPedToLocal(p){
-  var fecha=p.fecha||p.created_at||null;
+  var fecha=p.creado_en||p.fecha||p.created_at||null;
   return {
     supaId:p.id, numero:p.numero,
     key:p.id!==undefined&&p.id!==null?['id',p.id]:['numero',p.numero],
-    icon:p.icon||'✨',name:p.app_name||p.titulo||'App',
-    desc:p.descripcion||'',style:p.style||'',phone:p.phone||'',
+    icon:p.icon||'✨',name:p.tipo||p.app_name||p.titulo||'App',
+    desc:p.descripcion||'',style:p.estilo||p.style||'',phone:p.phone||'',
     pay:p.pay||'Mercado Pago',price:p.precio||10000,
     status:p.estado||'pending',credits:(p.credits!==undefined&&p.credits!==null)?p.credits:10,arreglos:parseImgs(p.arreglos),
     resolved:!!p.resolved||p.estado==='resolved',firstPurchase:!!p.first_purchase,
@@ -1519,15 +1519,14 @@ function confirmOrder(){
   var btn=document.querySelector('#scr-order .main-btn');
   _sending=true; if(btn){btn.disabled=true;btn.textContent='⏳ Enviando...';}
   var row={
-    owner_email:CU.email, owner_name:CU.name,
-    numero:Math.floor(Date.now()/1000),
-    icon:selectedEx.icon, app_name:selectedEx.name, titulo:selectedEx.name,
-    descripcion:desc, style:style,
-    email:email, phone:phone, pay:pay, precio:price,
+    owner_email:CU.email,
+    tipo:selectedEx.name,
+    descripcion:desc,
+    estilo:style,
     estado:'pending', credits:10,
-    resolved:false, first_purchase:first,
-    imgs:JSON.stringify(imgs),
-    fecha:new Date().toISOString()
+    resolved:false,
+    imgs:JSON.stringify(imgs), arreglos:'[]',
+    creado_en:new Date().toISOString(), actualizado_en:new Date().toISOString()
   };
   sbSafe(T_PEDS,'insert',row).then(function(r){
     _sending=false; if(btn){btn.disabled=false;btn.textContent='✅ Confirmar pedido';}
@@ -2115,9 +2114,9 @@ function botKey(){return String(_botConfig['bot_api_key']||_botConfig['clave_api
 var _botCfgAt=0;
 function refreshBotConfig(){
   if(Date.now()-_botCfgAt<30000) return Promise.resolve();
-  return SB.from(T_BOT).select('llave,valor').then(function(r){
+  return SB.from(T_BOT).select('clave,valor').then(function(r){
     if(r.error||!r.data) return;
-    _botConfig={}; r.data.forEach(function(row){_botConfig[row.llave]=row.valor;}); _botCfgAt=Date.now();
+    _botConfig={}; r.data.forEach(function(row){_botConfig[row.clave]=row.valor;}); _botCfgAt=Date.now();
   },function(){});
 }
 function groqBody(model,messages,simple){
