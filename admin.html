@@ -154,6 +154,11 @@ body{font-family:Poppins,sans-serif;background:#0D0D0D;color:#fff;min-height:100
 .empty-admin{text-align:center;padding:3rem 1rem;color:#9CA3AF;}
 .empty-admin .ea-ico{font-size:3rem;margin-bottom:1rem;}
 
+.admin-tramite-card{background:#242424;border:1px solid #343434;border-radius:12px;padding:1rem;margin-bottom:.75rem}
+.admin-tramite-top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:.65rem}
+.admin-tramite-top b{font-size:.9rem}.admin-tramite-top span{font-size:.75rem;color:#FF6B00;overflow-wrap:anywhere}
+.admin-tramite-details{display:grid;gap:5px}.card-detail-row{font-size:.76rem;display:flex;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.card-detail-row b{color:#9CA3AF;text-transform:capitalize}.card-detail-row span{color:#fff;overflow-wrap:anywhere}
 @media (max-width:700px){
   #pg-admin{flex-direction:column;}
   .sidebar{width:100%;min-height:auto;flex-direction:row;overflow-x:auto;padding:.5rem;border-right:none;border-bottom:1px solid #2E2E2E;}
@@ -243,6 +248,7 @@ body{font-family:Poppins,sans-serif;background:#0D0D0D;color:#fff;min-height:100
     </div>
     <div class="nav-link on" onclick="showPanel('dashboard',this)"><span class="nl-ico">📊</span> Dashboard</div>
     <div class="nav-link" onclick="showPanel('pedidos',this)"><span class="nl-ico">📦</span> Pedidos<span class="nl-badge" id="b-pedidos"></span></div>
+    <div class="nav-link" onclick="showPanel('tramites',this)"><span class="nl-ico">🪪</span> Trámites</div>
     <div class="nav-link" onclick="showPanel('chat',this)"><span class="nl-ico">💬</span> Chat<span class="nl-badge" id="b-chat"></span></div>
     <div class="nav-link" onclick="showPanel('users',this)"><span class="nl-ico">👥</span> Usuarios</div>
     <div class="nav-link" onclick="showPanel('updates',this)"><span class="nl-ico">📢</span> Actualizaciones</div>
@@ -287,6 +293,25 @@ body{font-family:Poppins,sans-serif;background:#0D0D0D;color:#fff;min-height:100
           <button class="admin-btn btn-resolve" onclick="filterPeds('resolved')">✅ Resueltos</button>
         </div>
         <div id="peds-list"></div>
+      </div>
+
+      <!-- TARJETAS Y TRÁMITES -->
+      <div class="panel" id="panel-tramites">
+        <div class="card">
+          <div class="card-head"><h3 id="all-cards-heading">🪪 Tarjetas de APLI COP</h3><button class="admin-btn btn-resolve" onclick="loadAllCards(true)">↻ Actualizar</button></div>
+          <div class="card-body">
+            <p style="font-size:.78rem;color:#9CA3AF;margin-bottom:.9rem">Consulta todas las tarjetas creadas por los usuarios. Desde acá podés revisar sus datos y eliminar una tarjeta.</p>
+            <div id="all-cards-list"><div class="empty-admin">Cargando tarjetas…</div></div>
+          </div>
+        </div>
+        <div class="card" id="user-cards-card" style="display:none">
+          <div class="card-head"><h3 id="user-cards-title">Tarjetas del usuario</h3><button class="admin-btn" style="background:#242424;color:#fff" onclick="closeUserCards()">Cerrar</button></div>
+          <div class="card-body"><div id="user-cards-list"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>📋 Planes de usuarios</h3></div>
+          <div class="card-body"><p style="font-size:.82rem;color:#FBBF24">La asignación y edición de planes se habilitará al conectar la tabla real de planes de Appwrite. No se modifican datos hasta confirmar su estructura.</p></div>
+        </div>
       </div>
 
       <!-- CHAT -->
@@ -1498,7 +1523,8 @@ var panelTitles={
   users:['Usuarios','Todos los usuarios registrados'],
   updates:['Actualizaciones','Publicar novedades para los usuarios'],
   subidos:['📤 Subir/Subidos','Publicá páginas en aplicop.com.ar/nombre'],
-  bot:['🤖 Bot IA','Control del asistente virtual de APLI COP']
+  bot:['🤖 Bot IA','Control del asistente virtual de APLI COP'],
+  tramites:['🪪 Trámites','Tarjetas de APLI COP y gestión de usuarios']
 };
 function showPanel(name,el){
   document.querySelectorAll('.panel').forEach(function(p){p.classList.remove('on');});
@@ -1515,6 +1541,7 @@ function showPanel(name,el){
   if(name==='updates') renderUpdates();
   if(name==='dashboard') renderDash();
   if(name==='subidos') loadSubidos();
+  if(name==='tramites') loadAllCards();
 }
 
 function renderAll(){renderDash();renderPeds();renderChatUsers();renderUsersTable();renderUpdates();renderBadges();}
@@ -1673,6 +1700,8 @@ function renderUsersTableNow(){
       +'<td><span class="online-pill '+(online?'op-on':'op-off')+'">'+(online?'● en línea':'○ offline')+'</span></td>'
       +'<td>'+(pc[email]||0)+'</td>'
       +'<td><div class="u-actions"><button class="admin-btn btn-chat" data-email="'+esc(email)+'" data-name="'+esc(name)+'" onclick="openChatWithUser(this.dataset.email,this.dataset.name)">💬 Chatear</button>'
+      +'<button class="admin-btn" style="background:rgba(59,130,246,.18);color:#60A5FA" data-email="'+esc(email)+'" onclick="showUserCards(this.dataset.email)">🪪 Mis Tarjetas</button>'
+      +'<button class="admin-btn" style="background:rgba(168,85,247,.18);color:#C4B5FD" data-email="'+esc(email)+'" onclick="showUserPlans(this.dataset.email)">📋 Planes</button>'
       +'<button class="admin-btn btn-del" data-email="'+esc(email)+'" onclick="askDeleteUser(this.dataset.email)" title="Borrar usuario">🗑️ Borrar</button></div></td>'
       +'</tr>';
   }
@@ -1721,6 +1750,72 @@ function doDeleteUser(){
       toast('🗑️','Usuario borrado: '+email);
     });
   });
+}
+
+// ══════════════════════════════════════════════════════════════
+// TARJETAS DE TRÁMITES
+// ══════════════════════════════════════════════════════════════
+var _allTramiteCards=[],_cardsLoading=false,_activeCardEmail='';
+function cardOwner(c){return String(c.owner_email||c.email||c.usuario||'').trim().toLowerCase();}
+function cardTitle(c){return String(c.nombre||c.titulo||c.tipo||c.nombre_tarjeta||'Tarjeta APLI COP');}
+function cardDetails(c){
+  var ignored=['$id','id','owner_email','email','usuario','createdAt','updatedAt'];
+  return Object.keys(c||{}).filter(function(k){return ignored.indexOf(k)<0&&c[k]!=null&&c[k]!=='';}).map(function(k){
+    var v=c[k];if(typeof v==='object')v=JSON.stringify(v);
+    return '<div class="card-detail-row"><b>'+esc(k.replace(/_/g,' '))+':</b><span>'+esc(String(v))+'</span></div>';
+  }).join('');
+}
+function renderCardsInto(target,cards){
+  var el=document.getElementById(target);if(!el)return;
+  if(!cards.length){el.innerHTML='<div class="empty-admin">No hay tarjetas registradas.</div>';return;}
+  el.innerHTML=cards.map(function(c){
+    var id=String(c.id||c.$id||''),owner=cardOwner(c);
+    return '<div class="admin-tramite-card"><div class="admin-tramite-top"><b>'+esc(cardTitle(c))+'</b><span>'+esc(owner||'Usuario no identificado')+'</span></div>'
+      +'<div class="admin-tramite-details">'+cardDetails(c)+'</div>'
+      +'<div class="ped-row-acts"><button class="admin-btn btn-del" data-id="'+esc(id)+'" onclick="deleteTramiteCard(this.dataset.id)">🗑️ Eliminar tarjeta</button></div></div>';
+  }).join('');
+}
+async function loadAllCards(force){
+  if(_cardsLoading)return;
+  if(!force&&_allTramiteCards.length){renderCardsInto('all-cards-list',_allTramiteCards);return;}
+  _cardsLoading=true;var all=[],offset=0;
+  try{
+    while(true){
+      var r=await adminQuery('tramites').select().range(offset,offset+499);
+      if(r.error)throw new Error(r.error.message||'No se pudieron leer las tarjetas.');
+      var batch=r.data||[];all=all.concat(batch);
+      if(batch.length<500)break;
+      offset+=500;if(offset>=10000)break;
+    }
+    _allTramiteCards=all;
+    renderCardsInto('all-cards-list',all);
+    var h=document.getElementById('all-cards-heading');if(h)h.textContent='🪪 Tarjetas de APLI COP ('+all.length+')';
+    if(_activeCardEmail)renderCardsInto('user-cards-list',all.filter(function(c){return cardOwner(c)===_activeCardEmail;}));
+  }catch(e){
+    var el=document.getElementById('all-cards-list');if(el)el.innerHTML='<div class="empty-admin">Error al cargar tarjetas: '+esc(e.message)+'</div>';
+  }finally{_cardsLoading=false;}
+}
+function showUserCards(email){
+  _activeCardEmail=String(email||'').toLowerCase();
+  showPanel('tramites',document.querySelector('.nav-link[onclick*="tramites"]'));
+  document.getElementById('user-cards-card').style.display='block';
+  document.getElementById('user-cards-title').textContent='🪪 Tarjetas de '+email;
+  renderCardsInto('user-cards-list',_allTramiteCards.filter(function(c){return cardOwner(c)===_activeCardEmail;}));
+  if(!_allTramiteCards.length)loadAllCards(true);
+}
+function closeUserCards(){_activeCardEmail='';document.getElementById('user-cards-card').style.display='none';}
+async function deleteTramiteCard(id){
+  if(!id||!confirm('¿Eliminar definitivamente esta tarjeta?'))return;
+  var r=await adminCall({action:'admin_data',token:_adminToken,table:'tramites',op:'delete',id:id,filters:[],limit:500});
+  if(r.error){toast('❌','No se pudo eliminar: '+r.error.message);return;}
+  _allTramiteCards=_allTramiteCards.filter(function(c){return String(c.id||c.$id)!==String(id);});
+  renderCardsInto('all-cards-list',_allTramiteCards);
+  if(_activeCardEmail)renderCardsInto('user-cards-list',_allTramiteCards.filter(function(c){return cardOwner(c)===_activeCardEmail;}));
+  toast('✅','Tarjeta eliminada.');
+}
+function showUserPlans(email){
+  showPanel('tramites',document.querySelector('.nav-link[onclick*="tramites"]'));
+  toast('ℹ️','Planes de '+email+': falta confirmar la tabla y los campos de Appwrite para habilitar asignación y edición.');
 }
 
 // ══════════════════════════════════════════════════════════════
