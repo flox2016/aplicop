@@ -167,6 +167,19 @@
   .badge.rechazado { background: #f8d7da; color: #721c24; }
   .badge.proceso { background: #d1ecf1; color: #0c5460; }
 
+  .app-registro-card {
+    background: #fafafa; border: 1px solid #eee; border-radius: 14px;
+    padding: 15px; margin-bottom: 12px;
+  }
+  .app-registro-card .app-registro-title { font-size: 15px; font-weight: 700; color: #222; margin-bottom: 6px; }
+  .app-registro-card .app-registro-desc { font-size: 13px; color: #666; line-height: 1.45; margin-bottom: 8px; }
+  .app-registro-card .app-registro-meta { font-size: 11px; color: #999; }
+  .claim-open-btn {
+    display: block; width: 100%; margin: 0 0 16px; padding: 13px 16px;
+    border: 0; border-radius: 12px; background: #f39c12; color: #fff;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .claim-open-btn:disabled { opacity: .45; cursor: not-allowed; }
   .empty-state { text-align: center; color: #999; padding: 40px 20px; font-size: 14px; }
   .fab {
     position: fixed; bottom: 24px; right: 24px;
@@ -324,6 +337,11 @@
         <div class="label">Trámites</div>
         <div class="arrow">›</div>
       </div>
+      <div class="menu-item" onclick="abrirSeccion('aplicaciones')">
+        <div class="icon">📱</div>
+        <div class="label">Mis aplicaciones</div>
+        <div class="arrow">›</div>
+      </div>
       <div class="menu-item" onclick="abrirSeccion('mensajes')">
         <div class="icon">💬</div>
         <div class="label">Mensajes</div>
@@ -360,6 +378,20 @@
       <div class="empty-state">Cargando trámites...</div>
     </div>
     <button class="fab" id="fab-nuevo-tramite" onclick="abrirModalNuevoTramite()" style="display:none;">+</button>
+  </div>
+
+  <!-- APLICACIONES REGISTRADAS -->
+  <div class="screen" id="screen-aplicaciones">
+    <div class="sub-header">
+      <button class="back-btn" onclick="volverAlMenu()">‹</button>
+      <h2>Mis aplicaciones</h2>
+    </div>
+    <div class="sub-body">
+      <button class="claim-open-btn" id="btn-abrir-reclamo" onclick="abrirModalReclamar()" disabled>Reclamar</button>
+      <div id="aplicaciones-list">
+        <div class="empty-state">Cargando aplicaciones...</div>
+      </div>
+    </div>
   </div>
 
   <!-- MENSAJES -->
@@ -440,6 +472,22 @@
   </div>
 </div>
 
+<!-- MODAL RECLAMAR APLICACIÓN -->
+<div class="modal-overlay" id="modal-reclamar">
+  <div class="modal-box">
+    <h3>Reclamar una aplicación</h3>
+    <label for="reclamo-tarjeta" style="display:block;font-size:13px;color:#555;margin-bottom:6px;">¿Qué tarjeta de trámite querés usar?</label>
+    <select id="reclamo-tarjeta"><option value="">Cargando tarjetas...</option></select>
+    <label for="reclamo-app" style="display:block;font-size:13px;color:#555;margin-bottom:6px;">¿Qué aplicación querés reclamar?</label>
+    <select id="reclamo-app"><option value="">Seleccioná una aplicación</option></select>
+    <p class="status error" id="reclamo-error"></p>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="cerrarModalReclamar()">Cancelar</button>
+      <button class="btn-primary" id="btn-enviar-reclamo" onclick="enviarReclamo()">Enviar reclamo</button>
+    </div>
+  </div>
+</div>
+
 <!-- OAUTH POPUP -->
 <div class="oauth-popup" id="oauth-popup">
   <div class="oauth-box">
@@ -516,6 +564,8 @@ const supa = {
 let sesion = { esAdmin: false, email: null, nombre: null };
 let tramiteEnEdicion = null;
 let chatTramiteId = null;
+let misAplicaciones = [];
+let misTarjetasTramite = [];
 
 function mostrarPantalla(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
@@ -783,6 +833,7 @@ function abrirSeccion(nombre) {
   if (nombre === 'panel') { mostrarPantalla('screen-panel'); cargarPanel(); }
   if (nombre === 'tramites') { mostrarPantalla('screen-tramites'); cargarTramites(); }
   if (nombre === 'mensajes') { mostrarPantalla('screen-mensajes'); cargarMensajesList(); }
+  if (nombre === 'aplicaciones') { mostrarPantalla('screen-aplicaciones'); cargarAplicaciones(); }
 }
 
 async function cargarPanel() {
@@ -995,6 +1046,123 @@ async function crearTramite() {
   } catch (e) {
     console.error(e);
     errEl.textContent = 'Error al crear el trámite.';
+  }
+}
+// Aplicaciones registradas: user_data limita los resultados al correo autenticado.
+function nombreDeAplicacion(p) {
+  return String(p.nombre || p.titulo || p.tipo || 'Aplicación sin nombre').trim();
+}
+
+async function cargarAplicaciones() {
+  const listEl = document.getElementById('aplicaciones-list');
+  const claimBtn = document.getElementById('btn-abrir-reclamo');
+  listEl.innerHTML = '<div class="empty-state">Cargando aplicaciones...</div>';
+  claimBtn.disabled = true;
+  try {
+    const result = await apliCall({action:'user_data',token:APLI_TRAMITE_TOKEN,table:'pedidos',op:'select',limit:500});
+    if (result.error) throw new Error(result.error.message || 'No se pudieron consultar los pedidos.');
+    misAplicaciones = Array.isArray(result.data) ? result.data : [];
+    if (!misAplicaciones.length) {
+      listEl.innerHTML = '<div class="empty-state">No tienes ninguna app registrada</div>';
+      return;
+    }
+    claimBtn.disabled = false;
+    listEl.innerHTML = misAplicaciones.map(p => {
+      const titulo = nombreDeAplicacion(p);
+      const descripcion = p.descripcion || p.estilo || '';
+      const fecha = p.creado_en || p.created_at || '';
+      return `
+        <div class="app-registro-card">
+          <div class="app-registro-title">${escapeHtml(titulo)}</div>
+          <div class="app-registro-desc">${escapeHtml(descripcion)}</div>
+          <div class="app-registro-meta">${escapeHtml(p.estado || 'Sin estado')}${fecha ? ' · ' + escapeHtml(formatearFecha(fecha)) : ''}</div>
+        </div>
+      `;
+    }).join('');
+  } catch (e) {
+    console.error('Cargar aplicaciones:', e);
+    listEl.innerHTML = '<div class="empty-state">No se pudieron cargar tus aplicaciones. Intentá de nuevo.</div>';
+  }
+}
+
+async function abrirModalReclamar() {
+  const errorEl = document.getElementById('reclamo-error');
+  const tarjetaSelect = document.getElementById('reclamo-tarjeta');
+  const appSelect = document.getElementById('reclamo-app');
+  const enviarBtn = document.getElementById('btn-enviar-reclamo');
+  errorEl.textContent = '';
+  tarjetaSelect.innerHTML = '<option value="">Cargando tarjetas...</option>';
+  appSelect.innerHTML = '<option value="">Seleccioná una aplicación</option>';
+  enviarBtn.disabled = true;
+  if (!misAplicaciones.length) {
+    errorEl.textContent = 'No tienes ninguna app registrada.';
+    document.getElementById('modal-reclamar').classList.add('active');
+    return;
+  }
+  document.getElementById('modal-reclamar').classList.add('active');
+  appSelect.innerHTML += misAplicaciones.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(nombreDeAplicacion(p))}</option>`).join('');
+  try {
+    const result = await apliCall({action:'tramite_data',token:APLI_TRAMITE_TOKEN,table:'tramites',op:'select',filters:[]});
+    if (result.error) throw new Error(result.error.message || 'No se pudieron cargar las tarjetas.');
+    misTarjetasTramite = Array.isArray(result.data) ? result.data : [];
+    if (!misTarjetasTramite.length) {
+      tarjetaSelect.innerHTML = '<option value="">No tenés tarjetas de trámite disponibles</option>';
+      errorEl.textContent = 'No tenés ninguna tarjeta de trámite para asociar al reclamo.';
+      return;
+    }
+    tarjetaSelect.innerHTML = '<option value="">Elegí una tarjeta</option>' +
+      misTarjetasTramite.map(t => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.titulo || 'Trámite')} · ${escapeHtml(etiquetaEstado(t.estado))}</option>`).join('');
+    enviarBtn.disabled = false;
+  } catch (e) {
+    console.error('Cargar tarjetas de reclamo:', e);
+    tarjetaSelect.innerHTML = '<option value="">Error al cargar tarjetas</option>';
+    errorEl.textContent = 'No se pudieron cargar tus tarjetas. Intentá de nuevo.';
+  }
+}
+
+function cerrarModalReclamar() {
+  document.getElementById('modal-reclamar').classList.remove('active');
+  document.getElementById('reclamo-error').textContent = '';
+}
+
+async function enviarReclamo() {
+  const tarjetaId = document.getElementById('reclamo-tarjeta').value;
+  const appId = document.getElementById('reclamo-app').value;
+  const errorEl = document.getElementById('reclamo-error');
+  const enviarBtn = document.getElementById('btn-enviar-reclamo');
+  errorEl.textContent = '';
+  if (!tarjetaId) { errorEl.textContent = 'Elegí la tarjeta de trámite.'; return; }
+  if (!appId) { errorEl.textContent = 'Elegí la aplicación que querés reclamar.'; return; }
+  const tarjeta = misTarjetasTramite.find(t => String(t.id) === String(tarjetaId));
+  const app = misAplicaciones.find(p => String(p.id) === String(appId));
+  if (!tarjeta || !app) {
+    errorEl.textContent = 'La tarjeta o la aplicación ya no está disponible. Actualizá la lista.';
+    return;
+  }
+  enviarBtn.disabled = true;
+  enviarBtn.textContent = 'Enviando...';
+  try {
+    const detalle = [
+      'RECLAMO DE APLICACIÓN',
+      'Aplicación: ' + nombreDeAplicacion(app),
+      'Pedido ID: ' + app.id,
+      'Estado del pedido: ' + String(app.estado || 'Sin estado'),
+      'Solicitado por: ' + sesion.email
+    ].join('\n');
+    const result = await apliCall({
+      action:'tramite_data',token:APLI_TRAMITE_TOKEN,table:'tramite_mensajes',op:'insert',
+      data:{tramite_id:tarjeta.id,email_remitente:sesion.email,mensaje:detalle}
+    });
+    if (result.error) throw new Error(result.error.message || 'No se pudo enviar el reclamo.');
+    cerrarModalReclamar();
+    alert('Tu reclamo fue enviado correctamente.');
+    await abrirChat(tarjeta.id, tarjeta.titulo || 'Trámite');
+  } catch (e) {
+    console.error('Enviar reclamo:', e);
+    errorEl.textContent = 'No se pudo enviar el reclamo. Intentá de nuevo.';
+  } finally {
+    enviarBtn.disabled = false;
+    enviarBtn.textContent = 'Enviar reclamo';
   }
 }
 
