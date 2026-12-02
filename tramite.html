@@ -253,6 +253,24 @@
   }
   .oauth-error { color: #e74c3c; font-size: 13px; margin-top: 10px; }
 
+
+  /* Tarjetas */
+  .tarjeta-card { background:linear-gradient(135deg,#202020,#3a3a3a); color:#fff; border-radius:16px; padding:17px; margin-bottom:12px; box-shadow:0 5px 15px rgba(0,0,0,.12); }
+  .tarjeta-card .tarjeta-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:16px; }
+  .tarjeta-card .tarjeta-nombre { font-size:16px; font-weight:700; overflow-wrap:anywhere; }
+  .tarjeta-card .tarjeta-estado { font-size:11px; background:#d4edda; color:#155724; border-radius:20px; padding:4px 9px; }
+  .tarjeta-card .tarjeta-clave { font-family:monospace; letter-spacing:1px; font-size:14px; margin:8px 0 14px; overflow-wrap:anywhere; }
+  .tarjeta-card .tarjeta-datos { display:grid; grid-template-columns:1fr 1fr; gap:8px; font-size:12px; color:#ddd; }
+  .tarjeta-card .tarjeta-datos strong { display:block; color:#fff; font-size:14px; margin-top:3px; }
+  .tarjeta-card .tarjeta-actions { display:flex; justify-content:flex-end; margin-top:14px; }
+  .tarjeta-card .tarjeta-actions button { border:1px solid #ffb2b2; color:#ffd7d7; background:transparent; border-radius:8px; padding:7px 11px; cursor:pointer; }
+  .tarjetas-info { background:#fff8e8; border:1px solid #f5dfae; color:#75551a; border-radius:12px; padding:12px; font-size:13px; margin-bottom:14px; line-height:1.45; }
+  .planes-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .plan-card { border:1px solid #eee; border-radius:14px; padding:14px; background:#fafafa; }
+  .plan-card h3 { font-size:16px; margin-bottom:6px; color:#222; }
+  .plan-card .plan-precio { color:#d88900; font-size:20px; font-weight:700; margin:8px 0; }
+  .plan-card p { font-size:12px; color:#666; line-height:1.5; }
+
   .admin-link { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #ccc; cursor: pointer; }
 </style>
 </head>
@@ -330,6 +348,16 @@
         <div class="arrow">›</div>
         <div class="badge-count" id="badge-mensajes" style="display:none;">0</div>
       </div>
+      <div class="menu-item" onclick="abrirSeccion('tarjetas')">
+        <div class="icon">💳</div>
+        <div class="label">Mis Tarjetas</div>
+        <div class="arrow">›</div>
+      </div>
+      <div class="menu-item" onclick="abrirSeccion('planes')">
+        <div class="icon">⭐</div>
+        <div class="label">Planes</div>
+        <div class="arrow">›</div>
+      </div>
     </div>
     <div class="logout-link" onclick="cerrarSesion()">Cerrar sesión</div>
   </div>
@@ -370,6 +398,37 @@
     </div>
     <div class="sub-body" id="mensajes-list">
       <div class="empty-state">Cargando mensajes...</div>
+    </div>
+  </div>
+
+  <!-- MIS TARJETAS -->
+  <div class="screen" id="screen-tarjetas">
+    <div class="sub-header">
+      <button class="back-btn" onclick="volverAlMenu()">‹</button>
+      <h2>Mis Tarjetas</h2>
+    </div>
+    <div class="sub-body">
+      <div class="tarjetas-info" id="tarjetas-resumen">Cargando tu plan...</div>
+      <div id="tarjetas-list"><div class="empty-state">Cargando tarjetas...</div></div>
+      <button class="btn-continuar" style="width:100%;justify-content:center;margin-top:12px;" onclick="abrirModalCrearTarjeta()">＋ Crear Tarjeta</button>
+    </div>
+  </div>
+
+  <!-- PLANES -->
+  <div class="screen" id="screen-planes">
+    <div class="sub-header">
+      <button class="back-btn" onclick="volverAlMenu()">‹</button>
+      <h2>Planes</h2>
+    </div>
+    <div class="sub-body">
+      <div class="tarjetas-info" id="plan-actual-info">Tu plan actual: Free</div>
+      <div class="planes-grid">
+        <div class="plan-card"><h3>Free</h3><div class="plan-precio">$0/mes</div><p>Hasta 1 tarjeta</p></div>
+        <div class="plan-card"><h3>Pro</h3><div class="plan-precio">$100/mes</div><p>Hasta 3 tarjetas</p></div>
+        <div class="plan-card"><h3>Max</h3><div class="plan-precio">$300/mes</div><p>Hasta 4 tarjetas</p></div>
+        <div class="plan-card"><h3>Ultra</h3><div class="plan-precio">$1.000/mes</div><p>Hasta 7 tarjetas</p></div>
+      </div>
+      <p style="font-size:12px;color:#888;line-height:1.5;margin-top:14px;">Cada tarjeta tiene una vigencia de 1 año y 6 meses. Los cambios de plan y pagos deben habilitarse mediante el sistema de suscripciones.</p>
     </div>
   </div>
 
@@ -436,6 +495,19 @@
     <div class="chat-input-area">
       <input type="text" id="chat-input" placeholder="Mensaje">
       <button onclick="enviarMensajeChat()">➤</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CREAR TARJETA -->
+<div class="modal-overlay" id="modal-crear-tarjeta">
+  <div class="modal-box">
+    <h3>Crear tarjeta</h3>
+    <input type="text" id="tc-nombre" maxlength="60" placeholder="Nombre de la tarjeta">
+    <p class="status error" id="tc-error"></p>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="cerrarModalCrearTarjeta()">Cancelar</button>
+      <button class="btn-primary" id="tc-crear-btn" onclick="crearTarjeta()">Crear</button>
     </div>
   </div>
 </div>
@@ -553,7 +625,7 @@ async function iniciar() {
         const check = await apliCall({action:'tramite_data',token:APLI_TRAMITE_TOKEN,table:'usuarios',op:'select'});
         if (!check.error && Array.isArray(check.data) && check.data.length) {
           const u=check.data[0];
-          sesion={esAdmin:u.role==='admin',email:u.email,nombre:u.name||u.nombre||u.email};
+          sesion={esAdmin:u.role==='admin',email:u.email,nombre:u.name||u.nombre||u.email,plan:u.plan||u.plan_actual||'Free'};
           entrarAlMenu();
         } else {
           APLI_TRAMITE_TOKEN='';
@@ -688,7 +760,7 @@ async function entrarConUsuarioAPLI(email, nombreAPLI) {
     return;
   }
   const u = usuarios[0];
-  sesion = { esAdmin: false, email: email, nombre: u.name || u.nombre || nombreAPLI || email };
+  sesion = { esAdmin: false, email: email, nombre: u.name || u.nombre || nombreAPLI || email, plan: u.plan || u.plan_actual || 'Free' };
   entrarAlMenu();
 }
 
@@ -783,6 +855,119 @@ function abrirSeccion(nombre) {
   if (nombre === 'panel') { mostrarPantalla('screen-panel'); cargarPanel(); }
   if (nombre === 'tramites') { mostrarPantalla('screen-tramites'); cargarTramites(); }
   if (nombre === 'mensajes') { mostrarPantalla('screen-mensajes'); cargarMensajesList(); }
+  if (nombre === 'tarjetas') { mostrarPantalla('screen-tarjetas'); cargarTarjetas(); }
+  if (nombre === 'planes') { mostrarPantalla('screen-planes'); mostrarPlanActual(); }
+}
+
+// ══ TARJETAS DEL USUARIO ══
+const PLANES_TARJETAS = {
+  free:{nombre:'Free',limite:1},
+  pro:{nombre:'Pro',limite:3},
+  max:{nombre:'Max',limite:4},
+  ultra:{nombre:'Ultra',limite:7}
+};
+function obtenerPlanTarjetas() {
+  const clave=String(sesion.plan||'Free').trim().toLowerCase();
+  return PLANES_TARJETAS[clave] || PLANES_TARJETAS.free;
+}
+function mostrarPlanActual() {
+  const plan=obtenerPlanTarjetas();
+  const el=document.getElementById('plan-actual-info');
+  if(el) el.textContent=`Tu plan actual: ${plan.nombre} · Hasta ${plan.limite} tarjeta${plan.limite===1?'':'s'}.`;
+}
+function abrirModalCrearTarjeta() {
+  const plan=obtenerPlanTarjetas();
+  const error=document.getElementById('tc-error');
+  error.textContent='';
+  document.getElementById('tc-nombre').value='';
+  document.getElementById('modal-crear-tarjeta').classList.add('active');
+  document.getElementById('tc-nombre').focus();
+}
+function cerrarModalCrearTarjeta() {
+  document.getElementById('modal-crear-tarjeta').classList.remove('active');
+}
+function generarClaveTarjeta() {
+  const bytes=new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return 'APLI-'+Array.from(bytes).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+async function cargarTarjetas() {
+  const list=document.getElementById('tarjetas-list');
+  const resumen=document.getElementById('tarjetas-resumen');
+  list.innerHTML='<div class="empty-state">Cargando tarjetas...</div>';
+  const plan=obtenerPlanTarjetas();
+  try {
+    const {data,error}=await supa.from('tarjetas').select('*').eq('owner_email',sesion.email).order('creado_en',{ascending:false});
+    if(error) throw error;
+    const tarjetas=Array.isArray(data)?data:[];
+    resumen.textContent=`Plan ${plan.nombre}: ${tarjetas.length} de ${plan.limite} tarjetas utilizadas.`;
+    if(!tarjetas.length) {
+      list.innerHTML='<div class="empty-state">Todavía no tenés tarjetas. Creá tu primera tarjeta.</div>';
+      return;
+    }
+    list.innerHTML=tarjetas.map(t=>{
+      const vencida=t.vence_en && new Date(t.vence_en).getTime()<Date.now();
+      const estado=vencida?'Vencida':(t.estado||'Activa');
+      const id=String(t.id||'');
+      return `<article class="tarjeta-card">
+        <div class="tarjeta-top"><div class="tarjeta-nombre">${escapeHtml(t.nombre||'Tarjeta APLI COP')}</div><span class="tarjeta-estado" style="${vencida?'background:#f8d7da;color:#721c24;':''}">${escapeHtml(estado)}</span></div>
+        <div style="font-size:10px;color:#bbb;">CLAVE DE TARJETA</div><div class="tarjeta-clave">${escapeHtml(t.clave||'')}</div>
+        <div class="tarjeta-datos"><div>Saldo<strong>$${Number(t.saldo||0).toLocaleString('es-AR')}</strong></div><div>Plan<strong>${escapeHtml(t.plan||plan.nombre)}</strong></div><div>Creada<strong>${t.creado_en?formatearFecha(t.creado_en):'—'}</strong></div><div>Vence<strong>${t.vence_en?new Date(t.vence_en).toLocaleDateString('es-AR'):'—'}</strong></div></div>
+        <div class="tarjeta-actions"><button onclick="eliminarTarjeta('${escapeHtml(id)}')">Eliminar tarjeta</button></div>
+      </article>`;
+    }).join('');
+    document.querySelector('#screen-tarjetas .btn-continuar').disabled=tarjetas.length>=plan.limite;
+    document.querySelector('#screen-tarjetas .btn-continuar').style.opacity=tarjetas.length>=plan.limite?'.55':'1';
+    if(tarjetas.length>=plan.limite) resumen.textContent+= ' Alcanzaste el límite de tu plan.';
+  } catch(e) {
+    console.error('Cargar tarjetas:',e);
+    list.innerHTML='<div class="empty-state">No se pudieron cargar las tarjetas. Revisá la conexión y los permisos de Appwrite.</div>';
+    resumen.textContent=`Plan ${plan.nombre}: hasta ${plan.limite} tarjeta${plan.limite===1?'':'s'}.`;
+  }
+}
+async function crearTarjeta() {
+  const nombre=document.getElementById('tc-nombre').value.trim();
+  const errorEl=document.getElementById('tc-error');
+  const boton=document.getElementById('tc-crear-btn');
+  if(!nombre) { errorEl.textContent='Escribí un nombre para la tarjeta.'; return; }
+  const plan=obtenerPlanTarjetas();
+  boton.disabled=true; boton.textContent='Creando...'; errorEl.textContent='';
+  try {
+    const actual=await supa.from('tarjetas').select('id').eq('owner_email',sesion.email);
+    if(actual.error) throw actual.error;
+    if((actual.data||[]).length>=plan.limite) throw new Error('Alcanzaste el límite de tarjetas de tu plan.');
+    const ahora=new Date();
+    const vence=new Date(ahora); vence.setMonth(vence.getMonth()+18);
+    const {error}=await supa.from('tarjetas').insert({
+      owner_email:sesion.email,
+      nombre:nombre,
+      clave:generarClaveTarjeta(),
+      plan:plan.nombre,
+      creado_en:ahora.toISOString(),
+      vence_en:vence.toISOString(),
+      estado:'activa',
+      saldo:0
+    });
+    if(error) throw error;
+    cerrarModalCrearTarjeta();
+    await cargarTarjetas();
+  } catch(e) {
+    console.error('Crear tarjeta:',e);
+    errorEl.textContent=e.message||'No se pudo crear la tarjeta.';
+  } finally {
+    boton.disabled=false; boton.textContent='Crear';
+  }
+}
+async function eliminarTarjeta(id) {
+  if(!id || !confirm('¿Seguro que querés eliminar esta tarjeta? Esta acción no se puede deshacer.')) return;
+  try {
+    const {error}=await supa.from('tarjetas').delete().eq('id',id);
+    if(error) throw error;
+    await cargarTarjetas();
+  } catch(e) {
+    console.error('Eliminar tarjeta:',e);
+    alert(e.message||'No se pudo eliminar la tarjeta.');
+  }
 }
 
 async function cargarPanel() {
@@ -812,8 +997,7 @@ async function cargarTramites() {
 
   try {
     let query = supa.from('tramites').select('*').order('created_at', { ascending: false });
-    if (!sesion.esAdmin) query = query.eq('email_usuario', sesion.email);
-    const { data, error } = await query;
+    if (!sesion.esAdmin) query = query.eq('email_usuario', sesion.email);    const { data, error } = await query;
     if (error) throw error;
 
     if (!data || data.length === 0) {
@@ -997,6 +1181,7 @@ async function crearTramite() {
     errEl.textContent = 'Error al crear el trámite.';
   }
 }
+
 // Mensajes
 async function cargarMensajesList() {
   const listEl = document.getElementById('mensajes-list');
