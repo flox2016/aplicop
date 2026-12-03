@@ -536,9 +536,11 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   // quedan vinculadas al correo validado por el token, nunca al enviado por el navegador.
   const isUsersTable = table === 'usuarios';
   const isCardsTable = table === 'tarjetas';
+  const isPedidosTable = table === 'pedidos';
   const collection = isUsersTable ? 'usuarios'
     : (isCardsTable ? T.tarjetas
-    : ((table === 'tramites' || table === 'tramite_mensajes') ? table : ''));
+    : (isPedidosTable ? T.pedidos
+    : ((table === 'tramites' || table === 'tramite_mensajes') ? table : '')));
   if (!collection) return json({ data:null, error:'Colección no permitida' }, 400);
   if (isUsersTable && op !== 'select') return json({ data:null, error:'La tabla usuarios es de solo lectura desde Trámites.' }, 403);
 
@@ -618,9 +620,12 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
     return json({ data:[], total:1 });
   }
 
+  if (isPedidosTable && op !== 'select') {
+    return json({ data:null, error:'Los pedidos son de solo lectura desde Reclamar.' }, 403);
+  }
   const queries = isUsersTable
     ? [Query.equal('email', u.email), Query.limit(1)]
-    : buildQueries(safeFilters);
+    : (isPedidosTable ? [Query.equal('owner_email', u.email), ...buildQueries(safeFilters)] : buildQueries(safeFilters));
   const docs = await listAllDocuments(db, collection, queries, 200);
   const own = docs.filter(d => {
     const owner = isUsersTable
