@@ -979,23 +979,59 @@ async function cargarDatosReclamo() {
   apps.innerHTML='<option value="">Cargando aplicaciones...</option>';
   cards.innerHTML='<option value="">Cargando tarjetas...</option>';
   try {
-    const [pedidosResult, tarjetasResult]=await Promise.all([
+    const results=await Promise.all([
       supa.from('pedidos').select('*').order('creado_en',{ascending:false}),
       supa.from('tarjetas').select('*').order('creado_en',{ascending:false})
     ]);
+    const pedidosResult=results[0], tarjetasResult=results[1];
     if(pedidosResult.error) throw pedidosResult.error;
     if(tarjetasResult.error) throw tarjetasResult.error;
     const pedidos=Array.isArray(pedidosResult.data)?pedidosResult.data:[];
     const tarjetas=Array.isArray(tarjetasResult.data)?tarjetasResult.data:[];
-    apps.innerHTML=pedidos.length
-      ? '<option value="">Elegí una aplicación</option>'+pedidos.map(p=>{
-          const nombre=[p.tipo,p.estilo].filter(Boolean).join(' · ') || p.descripcion || 'Aplicación';
-          return '<option value="'+escapeHtml(p.id)+'">'+escapeHtml(nombre)+' · '+escapeHtml(p.estado||'')+'</option>';
-        }).join('')
-      : '<option value="">No tenés ninguna app registrada</option>';
+    apps.innerHTML='';
+    const appDefault=document.createElement('option');
+    appDefault.value='';
+    appDefault.textContent=pedidos.length?'Elegí una aplicación':'No tenés ninguna app registrada';
+    apps.appendChild(appDefault);
+    pedidos.forEach(p=>{
+      const option=document.createElement('option');
+      option.value=String(p.id||'');
+      option.textContent=[p.tipo,p.estilo].filter(Boolean).join(' · ') || p.descripcion || 'Aplicación';
+      apps.appendChild(option);
+    });
     const activas=tarjetas.filter(t=>(t.estado||'activa').toLowerCase()==='activa' && (!t.vence_en || new Date(t.vence_en).getTime()>=Date.now()));
-    cards.innerHTML=activas.length
-      ? '<option value="">Elegí una tarjeta</option>'+activas.map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.nombre||'Tarjeta')+' · Saldo 
+    cards.innerHTML='';
+    const cardDefault=document.createElement('option');
+    cardDefault.value='';
+    cardDefault.textContent=activas.length?'Elegí una tarjeta':'No tenés tarjetas activas disponibles';
+    cards.appendChild(cardDefault);
+    activas.forEach(t=>{
+      const option=document.createElement('option');
+      option.value=String(t.id||'');
+      option.textContent=(t.nombre||'Tarjeta')+' · Saldo $'+Number(t.saldo||0).toLocaleString('es-AR');
+      cards.appendChild(option);
+    });
+    info.textContent=pedidos.length
+      ? 'Encontramos '+pedidos.length+' aplicación(es) y '+activas.length+' tarjeta(s) activa(s).'
+      : 'No tenés ninguna app registrada en tus pedidos.';
+  } catch(e) {
+    console.error('Cargar datos para reclamar:',e);
+    apps.innerHTML='<option value="">No se pudieron cargar tus aplicaciones</option>';
+    cards.innerHTML='<option value="">No se pudieron cargar tus tarjetas</option>';
+    info.textContent=e.message||'No se pudieron cargar los datos.';
+  }
+}
+function prepararReclamo() {
+  const app=document.getElementById('reclamo-app');
+  const card=document.getElementById('reclamo-tarjeta');
+  if(!app.value || !card.value) {
+    document.getElementById('reclamo-info').textContent='Elegí una aplicación y una tarjeta para continuar.';
+    return;
+  }
+  document.getElementById('reclamo-info').textContent='Selección lista. El envío todavía no está conectado: falta definir dónde se guardará el reclamo en Appwrite.';
+}
+
+async function crearTarjeta() {
   const nombre=document.getElementById('tc-nombre').value.trim();
   const errorEl=document.getElementById('tc-error');
   const boton=document.getElementById('tc-crear-btn');
