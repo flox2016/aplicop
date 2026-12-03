@@ -548,6 +548,17 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   const safeFilters = Array.isArray(filters) ? filters : [];
 
   if (isCardsTable) {
+    if (op === 'update') {
+      const admin = await requireAdmin(token);
+      if (!admin) return json({ data:null, error:'Solo un administrador puede modificar el saldo.' }, 403);
+      const saldo = Number(data?.saldo);
+      if (!id || !Number.isFinite(saldo) || saldo < 0) {
+        return json({ data:null, error:'Indicá una tarjeta y un saldo válido.' }, 400);
+      }
+      const target = await db.getDocument(DB_ID, T.tarjetas, id);
+      const updated = await db.updateDocument(DB_ID, T.tarjetas, id, { saldo });
+      return json({ data:{ ...updated, id:updated.$id }, total:1 });
+    }
     if (!['select','insert','delete'].includes(op)) {
       return json({ data:null, error:'Operación no permitida para tarjetas.' }, 403);
     }
