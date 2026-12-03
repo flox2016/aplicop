@@ -44,6 +44,7 @@ const T = {
   oauth_secrets:     'oauth_secrets',
   oauth_codes:       'oauth_codes',
   oauth_tokens:      'oauth_tokens',
+  tarjetas:          'tarjetas',
 };
 
 const enc = new TextEncoder();
@@ -527,19 +528,96 @@ async function tramiteOAuthSession({ access_token='' }) {
   return json({ ok:true, token:sessionToken, email, nombre:String(oauth.user_name || '') });
 }
 
-async function tramiteData({ token='', op='select', table='tramites', data={}, filters=[], id='' }) {
+async function tramiteData({ token='', op='select', table='tramites', data={}, filters=[], id='', limit=200, orderBy='', descending=true }) {
   const u = await checkToken(token);
   if (!u) return json({ data:null, error:'No autorizado' }, 401);
 
-  // La pantalla consulta usuarios para confirmar que la cuenta existe.
-  // Esa consulta es estrictamente de solo lectura y nunca devuelve password_hash.
+  // Usuarios es de solo lectura. Las tarjetas tienen reglas propias y siempre
+  // quedan vinculadas al correo validado por el token, nunca al enviado por el navegador.
   const isUsersTable = table === 'usuarios';
-  const collection = isUsersTable ? 'usuarios' : ((table === 'tramites' || table === 'tramite_mensajes') ? table : '');
+  const isCardsTable = table === 'tarjetas';
+  const collection = isUsersTable ? 'usuarios'
+    : (isCardsTable ? T.tarjetas
+    : ((table === 'tramites' || table === 'tramite_mensajes') ? table : ''));
   if (!collection) return json({ data:null, error:'Colección no permitida' }, 400);
   if (isUsersTable && op !== 'select') return json({ data:null, error:'La tabla usuarios es de solo lectura desde Trámites.' }, 403);
 
   const db = mkDB();
   const safeFilters = Array.isArray(filters) ? filters : [];
+
+  if (isCardsTable) {
+    if (!['select','insert','delete'].includes(op)) {
+      return json({ data:null, error:'Operación no permitida para tarjetas.' }, 403);
+    }
+
+    const ownQueries = [Query.equal('owner_email', u.email), ...buildQueries(safeFilters)];
+    const docs = await listAllDocuments(db, T.tarjetas, ownQueries, 500);
+    const own = docs.filter(d =>
+      String(d.owner_email || '').toLowerCase() === u.email.toLowerCase() &&
+      matchesFilters(d, safeFilters)
+    );
+
+    if (op === 'select') {
+      let rows = own.map(d => ({ ...d, id:d.$id }));
+      if (orderBy) {
+        rows.sort((a,b) => {
+          const x=a[orderBy] ?? '', y=b[orderBy] ?? '';
+          const c=x<y?-1:x>y?1:0;
+          return descending ? -c : c;
+        });
+      }
+      const take = Math.max(1, Math.min(500, Number(limit) || 200));
+      return json({ data:rows.slice(0,take), total:rows.length });
+    }
+
+    if (op === 'insert') {
+      const userRow = await adminUserByEmail(u.email);
+      let profile = null;
+      try {
+        const found = await db.listDocuments(DB_ID, T.perfiles, [
+          Query.equal('email', u.email), Query.limit(1)
+        ]);
+        profile = found.documents?.[0] || null;
+      } catch (_) {}
+
+      const rawPlan = String(
+        userRow?.plan || userRow?.plan_actual ||
+        profile?.plan || profile?.plan_actual || 'Free'
+      ).trim().toLowerCase();
+      const plans = { free:{name:'Free',limit:1}, pro:{name:'Pro',limit:3}, max:{name:'Max',limit:4}, ultra:{name:'Ultra',limit:7} };
+      const plan = plans[rawPlan] || plans.free;
+      if (own.length >= plan.limit) {
+        return json({ data:null, error:'Alcanzaste el límite de tarjetas de tu plan ('+plan.name+').' }, 409);
+      }
+
+      const nombre = String(data?.nombre || '').trim().slice(0,60);
+      if (!nombre) return json({ data:null, error:'Escribí un nombre para la tarjeta.' }, 400);
+
+      const ahora = new Date();
+      const vence = new Date(ahora);
+      vence.setMonth(vence.getMonth() + 18);
+      const row = {
+        owner_email:u.email,
+        nombre,
+        clave:'APLI-' + rand(12).toUpperCase(),
+        plan:plan.name,
+        creado_en:ahora.toISOString(),
+        vence_en:vence.toISOString(),
+        estado:'activa',
+        saldo:0
+      };
+      const created = await db.createDocument(DB_ID, T.tarjetas, ID.unique(), row);
+      return json({ data:{ ...created, id:created.$id }, total:1 });
+    }
+
+    // La eliminación solo puede afectar una fila que pertenezca al usuario.
+    if (!id) return json({ data:null, error:'Falta el identificador de la tarjeta.' }, 400);
+    const target = own.find(d => d.$id === id);
+    if (!target) return json({ data:null, error:'Tarjeta no encontrada o no autorizada.' }, 404);
+    await db.deleteDocument(DB_ID, T.tarjetas, target.$id);
+    return json({ data:[], total:1 });
+  }
+
   const queries = isUsersTable
     ? [Query.equal('email', u.email), Query.limit(1)]
     : buildQueries(safeFilters);
@@ -552,7 +630,7 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   });
   if (op === 'select') {
     const rows = isUsersTable
-      ? own.map(d => ({ email:d.email, nombre:d.nombre || '', id:d.$id }))
+      ? own.map(d => ({ email:d.email, nombre:d.nombre || '', id:d.$id, plan:d.plan || d.plan_actual || 'Free', plan_actual:d.plan_actual || d.plan || 'Free' }))
       : own.map(d => ({ ...d, id:d.$id }));
     return json({ data:rows, total:rows.length });
   }
