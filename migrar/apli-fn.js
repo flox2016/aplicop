@@ -297,10 +297,94 @@ async function tramiteAuth({ token='' }) {
 async function tramiteData({ token='', op='select', table='tramites', data={}, filters=[], id='' }) {
   const u = await checkToken(token);
   if (!u) return json({ data:null, error:'No autorizado' }, 401);
-  const collection = (table === 'tramites' || table === 'tramite_mensajes') ? table : '';
+
+  const allowed = new Set(['tramites', 'tramite_mensajes', 'usuarios', 'tarjetas']);
+  const collection = allowed.has(String(table)) ? String(table) : '';
   if (!collection) return json({ data:null, error:'Colección no permitida' }, 400);
+
   const db = mkDB();
   const safeFilters = Array.isArray(filters) ? filters : [];
+
+  // La consulta de usuarios solo puede devolver el registro del usuario autenticado.
+  if (collection === 'usuarios') {
+    if (op !== 'select') return json({ data:null, error:'Operación no permitida' }, 400);
+    const result = await db.listDocuments(DB_ID, T.usuarios, [
+      Query.equal('email', u.email), Query.limit(1)
+    ]);
+    const rows = result.documents.map(d => {
+      const { password_hash, ...safe } = d;
+      return { ...safe, id:d.$id };
+    });
+    return json({ data:rows, total:rows.length });
+  }
+
+  // Las tarjetas se administran exclusivamente desde el servidor.
+  // Nunca se acepta owner_email, plan, clave, saldo ni fechas enviados por el navegador.
+  if (collection === 'tarjetas') {
+    const docs = await listAllDocuments(db, 'tarjetas', [
+      Query.equal('owner_email', u.email)
+    ], 500);
+    const own = docs.filter(d => String(d.owner_email || '').toLowerCase() === u.email);
+
+    if (op === 'select') {
+      return json({ data:own.map(d => ({ ...d, id:d.$id })), total:own.length });
+    }
+
+    if (op === 'insert') {
+      const nombre = String(data?.nombre || '').trim().slice(0, 255);
+      if (!nombre) return json({ data:null, error:'Escribí un nombre para la tarjeta.' }, 400);
+
+      const userResult = await db.listDocuments(DB_ID, T.usuarios, [
+        Query.equal('email', u.email), Query.limit(1)
+      ]);
+      const perfilResult = await db.listDocuments(DB_ID, T.perfiles, [
+        Query.equal('email', u.email), Query.limit(1)
+      ]).catch(() => ({ documents:[] }));
+
+      const user = userResult.documents[0] || {};
+      const perfil = perfilResult.documents[0] || {};
+      const rawPlan = String(user.plan || user.plan_actual || perfil.plan || perfil.plan_actual || 'Free').trim().toLowerCase();
+      const plans = {
+        free:{ nombre:'Free', limite:1 },
+        pro:{ nombre:'Pro', limite:3 },
+        max:{ nombre:'Max', limite:4 },
+        ultra:{ nombre:'Ultra', limite:7 }
+      };
+      const plan = plans[rawPlan] || plans.free;
+
+      if (own.length >= plan.limite) {
+        return json({ data:null, error:'Alcanzaste el límite de tarjetas de tu plan (' + plan.nombre + ').' }, 400);
+      }
+
+      const creado = new Date();
+      const vence = new Date(creado);
+      vence.setMonth(vence.getMonth() + 18);
+      const row = {
+        owner_email:u.email,
+        nombre,
+        clave:'APLI-' + rand(12).toUpperCase(),
+        plan:plan.nombre,
+        creado_en:creado.toISOString(),
+        vence_en:vence.toISOString(),
+        estado:'activa',
+        saldo:0
+      };
+      const created = await db.createDocument(DB_ID, 'tarjetas', ID.unique(), row);
+      return json({ data:{ ...created, id:created.$id }, total:1 });
+    }
+
+    if (op === 'delete') {
+      if (!id) return json({ data:null, error:'Falta el identificador de la tarjeta.' }, 400);
+      const target = own.find(d => d.$id === String(id));
+      if (!target) return json({ data:[], total:0 });
+      await db.deleteDocument(DB_ID, 'tarjetas', target.$id);
+      return json({ data:[], total:1 });
+    }
+
+    return json({ data:null, error:'Operación no permitida para tarjetas.' }, 400);
+  }
+
+  // Trámites y mensajes conservan su comportamiento anterior.
   const queries = buildQueries(safeFilters);
   const docs = await listAllDocuments(db, collection, queries, 200);
   const own = docs.filter(d => {
