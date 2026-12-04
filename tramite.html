@@ -1032,8 +1032,65 @@ async function cargarDatosReclamo() {
     if(appsRes.error) throw appsRes.error;
     const tarjetas=Array.isArray(tarjetasRes.data)?tarjetasRes.data:[];
     const apps=Array.isArray(appsRes.data)?appsRes.data:[];
-    tarjetasEl.innerHTML=tarjetas.length
-      ? '<option value="">Seleccioná una tarjeta</option>'+tarjetas.filter(t=>String(t.estado||'activa').toLowerCase()==='activa' && !(t.vence_en && new Date(t.vence_en).getTime()<Date.now())).map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.nombre||'Tarjeta APLI COP')+' · saldo   if(!id || !confirm('¿Seguro que querés eliminar esta tarjeta? Esta acción no se puede deshacer.')) return;
+    const activas=tarjetas.filter(t=>String(t.estado||'activa').toLowerCase()==='activa' && !(t.vence_en && new Date(t.vence_en).getTime()<Date.now()));
+    tarjetasEl.innerHTML=activas.length
+      ? '<option value="">Seleccioná una tarjeta</option>'+activas.map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.nombre||'Tarjeta APLI COP')+' · saldo $'+Number(t.saldo||0).toLocaleString('es-AR')+'</option>').join('')
+      : '<option value="">No tenés tarjetas activas</option>';
+    appsEl.innerHTML=apps.length
+      ? '<option value="">Seleccioná una aplicación</option>'+apps.map(a=>{
+          const nombre=[a.tipo,a.estilo].filter(Boolean).join(' · ') || a.nombre || a.titulo || 'Aplicación';
+          const detalle=a.descripcion?(' — '+String(a.descripcion).slice(0,90)):'';
+          return '<option value="'+escapeHtml(a.id||a.$id||'')+'">'+escapeHtml(nombre+detalle)+'</option>';
+        }).join('')
+      : '<option value="">No tienes Ninguna app Registrada</option>';
+    enviar.disabled=!activas.length || !apps.length;
+  } catch(e) {
+    console.error('Cargar datos de reclamo:',e);
+    tarjetasEl.innerHTML='<option value="">No se pudieron cargar las tarjetas</option>';
+    appsEl.innerHTML='<option value="">No se pudieron cargar las aplicaciones</option>';
+    errorEl.textContent=e.message||'No se pudieron cargar tus datos.';
+  }
+}
+async function enviarReclamo() {
+  const tarjetaId=document.getElementById('reclamar-tarjeta').value;
+  const appId=document.getElementById('reclamar-app').value;
+  const errorEl=document.getElementById('reclamar-error');
+  const boton=document.getElementById('reclamar-enviar');
+  errorEl.textContent='';
+  if(!tarjetaId || !appId) { errorEl.textContent='Elegí una tarjeta y una aplicación.'; return; }
+  boton.disabled=true; boton.textContent='Enviando...';
+  try {
+    const [tarjetasRes,appsRes]=await Promise.all([
+      supa.from('tarjetas').select('*').eq('id',tarjetaId).eq('owner_email',sesion.email).single(),
+      supa.from('pedidos').select('*').eq('id',appId).eq('owner_email',sesion.email).single()
+    ]);
+    if(tarjetasRes.error || !tarjetasRes.data) throw tarjetasRes.error||new Error('La tarjeta seleccionada no es válida.');
+    if(appsRes.error || !appsRes.data) throw appsRes.error||new Error('La aplicación seleccionada no pertenece a tu cuenta.');
+    const tarjeta=tarjetasRes.data, app=appsRes.data;
+    if(String(tarjeta.estado||'activa').toLowerCase()!=='activa' || (tarjeta.vence_en && new Date(tarjeta.vence_en).getTime()<Date.now())) throw new Error('La tarjeta está vencida o inactiva.');
+    const nombreApp=[app.tipo,app.estilo].filter(Boolean).join(' · ') || app.nombre || app.titulo || 'Aplicación';
+    const descripcion='Solicitud de recuperación de aplicación. Tarjeta: '+String(tarjeta.nombre||'Tarjeta')+' ('+String(tarjeta.id)+'). Aplicación: '+String(nombreApp)+'. Pedido ID: '+String(app.id||app.$id||'')+'.';
+    const {error}=await supa.from('tramites').insert({
+      titulo:'Reclamo de aplicación',
+      descripcion:descripcion,
+      codigo:generarCodigo(),
+      email_usuario:sesion.email,
+      estado:'pendiente',
+      creado_por:sesion.nombre
+    });
+    if(error) throw error;
+    alert('¡Reclamo enviado! Podés seguirlo desde Trámites.');
+    volverAlMenu();
+  } catch(e) {
+    console.error('Enviar reclamo:',e);
+    errorEl.textContent=e.message||'No se pudo enviar el reclamo.';
+  } finally {
+    boton.disabled=false; boton.textContent='Enviar reclamo';
+  }
+}
+
+async function eliminarTarjeta(id) {
+  if(!id || !confirm('¿Seguro que querés eliminar esta tarjeta? Esta acción no se puede deshacer.')) return;
   try {
     const {error}=await supa.from('tarjetas').delete().eq('id',id);
     if(error) throw error;
