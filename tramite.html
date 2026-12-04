@@ -944,7 +944,7 @@ async function cargarTarjetas() {
         <div style="font-size:10px;color:#bbb;">CLAVE DE TARJETA</div>
         <div class="tarjeta-clave" data-clave="${escapeHtml(t.clave||'')}" data-visible="false">••••••••••••</div>
         <div class="tarjeta-key-actions"><button type="button" onclick="alternarClaveTarjeta(this)">Mostrar clave</button><button type="button" onclick="copiarClaveTarjeta(this)">Copiar clave</button></div>
-        <div class="tarjeta-datos"><div>Saldo disponible<strong>${Number(t.saldo||0).toLocaleString('es-AR')}</strong></div><div>Plan<strong>${escapeHtml(t.plan||plan.nombre)}</strong></div><div>Creada<strong>${t.creado_en?formatearFecha(t.creado_en):'—'}</strong></div><div>Vence<strong>${t.vence_en?new Date(t.vence_en).toLocaleDateString('es-AR'):'—'}</strong></div></div>
+        <div class="tarjeta-datos"><div>Saldo disponible<strong>\${Number(t.saldo||0).toLocaleString('es-AR')}</strong></div><div>Plan<strong>${escapeHtml(t.plan||plan.nombre)}</strong></div><div>Creada<strong>${t.creado_en?formatearFecha(t.creado_en):'—'}</strong></div><div>Vence<strong>${t.vence_en?new Date(t.vence_en).toLocaleDateString('es-AR'):'—'}</strong></div></div>
         <div class="tarjeta-actions"><button onclick="eliminarTarjeta('${escapeHtml(id)}')">Eliminar tarjeta</button></div>
       </article>`;
     }).join('');
