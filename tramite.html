@@ -276,6 +276,13 @@
   .plan-card .plan-precio { color:#d88900; font-size:20px; font-weight:700; margin:8px 0; }
   .plan-card p { font-size:12px; color:#666; line-height:1.5; }
 
+  .carga-saldo-panel { border:1px solid #dce7f5; background:#f7fbff; border-radius:14px; padding:15px; margin:0 0 16px; }
+  .carga-saldo-panel h3 { font-size:16px; margin-bottom:6px; color:#26384d; }
+  .carga-saldo-panel p { font-size:12px; color:#596879; line-height:1.45; margin-bottom:10px; }
+  .carga-saldo-panel label { display:block; font-size:13px; font-weight:600; color:#444; margin:10px 0 5px; }
+  .carga-saldo-panel select,.carga-saldo-panel input { width:100%; box-sizing:border-box; padding:11px; border:1px solid #d6dce5; border-radius:9px; background:#fff; font:inherit; }
+  .carga-saldo-panel small { display:block; color:#718096; font-size:11px; line-height:1.4; margin-top:8px; }
+  .carga-saldo-status { color:#24527a; font-size:12px; margin-top:8px; min-height:16px; }
   .admin-link { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #ccc; cursor: pointer; }
 </style>
 </head>
@@ -438,6 +445,17 @@
     </div>
     <div class="sub-body">
       <div class="tarjetas-info" id="tarjetas-resumen">Cargando tu plan...</div>
+      <section class="carga-saldo-panel">
+        <h3>＋ Cargar saldo</h3>
+        <p>Elegí una tarjeta e ingresá cuánto querés cargar. El pago se realiza en Mercado Pago.</p>
+        <label for="carga-tarjeta">Tarjeta</label>
+        <select id="carga-tarjeta"><option value="">Cargando tarjetas...</option></select>
+        <label for="carga-monto">Importe en pesos argentinos</label>
+        <input id="carga-monto" type="number" min="100" max="500000" step="1" placeholder="Ej.: 1000">
+        <button class="btn-continuar" id="carga-saldo-btn" type="button" style="width:100%;justify-content:center;margin-top:12px;" onclick="iniciarCargaSaldo()">Continuar a Mercado Pago</button>
+        <p class="carga-saldo-status" id="carga-saldo-status" role="status"></p>
+        <small>El saldo se acredita únicamente después de verificar el pago aprobado en el servidor.</small>
+      </section>
       <div id="tarjetas-list"><div class="empty-state">Cargando tarjetas...</div></div>
       <button class="btn-continuar" style="width:100%;justify-content:center;margin-top:12px;" onclick="abrirModalCrearTarjeta()">＋ Crear Tarjeta</button>
     </div>
@@ -451,8 +469,7 @@
     </div>
     <div class="sub-body">
       <div class="tarjetas-info" id="plan-actual-info">Tu plan actual: Free</div>
-      <div class="planes-grid">
-        <div class="plan-card"><h3>Free</h3><div class="plan-precio">$0/mes</div><p>Hasta 1 tarjeta</p></div>
+      <div class="planes-grid" id="planes-grid"></div><p>Hasta 1 tarjeta</p></div>
         <div class="plan-card"><h3>Pro</h3><div class="plan-precio">$100/mes</div><p>Hasta 3 tarjetas</p></div>
         <div class="plan-card"><h3>Max</h3><div class="plan-precio">$300/mes</div><p>Hasta 4 tarjetas</p></div>
         <div class="plan-card"><h3>Ultra</h3><div class="plan-precio">$1.000/mes</div><p>Hasta 7 tarjetas</p></div>
@@ -904,6 +921,577 @@ function mostrarPlanActual() {
   const plan=obtenerPlanTarjetas();
   const el=document.getElementById('plan-actual-info');
   if(el) el.textContent=`Tu plan actual: ${plan.nombre} · Hasta ${plan.limite} tarjeta${plan.limite===1?'':'s'}.`;
+  const grid=document.getElementById('planes-grid');
+  if(grid) grid.innerHTML=Object.values(PLANES_TARJETAS).map(p=>`<article class="plan-card"><h3>${p.nombre}</h3><div class="plan-precio">${p.precio===0?'$0':'
+function abrirModalCrearTarjeta() {
+  const plan=obtenerPlanTarjetas();
+  const error=document.getElementById('tc-error');
+  error.textContent='';
+  document.getElementById('tc-nombre').value='';
+  document.getElementById('modal-crear-tarjeta').classList.add('active');
+  document.getElementById('tc-nombre').focus();
+}
+function cerrarModalCrearTarjeta() {
+  document.getElementById('modal-crear-tarjeta').classList.remove('active');
+}
+function generarClaveTarjeta() {
+  const bytes=new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return 'APLI-'+Array.from(bytes).map(b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
+async function cargarTarjetas() {
+  const list=document.getElementById('tarjetas-list');
+  const resumen=document.getElementById('tarjetas-resumen');
+  list.innerHTML='<div class="empty-state">Cargando tarjetas...</div>';
+  const plan=obtenerPlanTarjetas();
+  try {
+    const {data,error}=await supa.from('tarjetas').select('*').eq('owner_email',sesion.email).order('creado_en',{ascending:false});
+    if(error) throw error;
+    const tarjetas=Array.isArray(data)?data:[];
+    const cargaSelect=document.getElementById('carga-tarjeta');
+    if(cargaSelect) cargaSelect.innerHTML=tarjetas.filter(t=>String(t.estado||'activa').toLowerCase()==='activa' && (!t.vence_en || new Date(t.vence_en).getTime()>=Date.now())).map(t=>`<option value="${escapeHtml(t.id)}">${escapeHtml(t.nombre||'Tarjeta APLI COP')} · Saldo ${Number(t.saldo||0).toLocaleString('es-AR')}</option>`).join('') || '<option value="">No tenés tarjetas activas</option>';
+    resumen.textContent=`Plan ${plan.nombre}: ${tarjetas.length} de ${plan.limite} tarjetas utilizadas.`;
+    if(!tarjetas.length) {
+      list.innerHTML='<div class="empty-state">Todavía no tenés tarjetas. Creá tu primera tarjeta.</div>';
+      return;
+    }
+    list.innerHTML=tarjetas.map(t=>{
+      const vencida=t.vence_en && new Date(t.vence_en).getTime()<Date.now();
+      const estado=vencida?'Vencida':(t.estado||'Activa');
+      const id=String(t.id||'');
+      return `<article class="tarjeta-card">
+        <div class="tarjeta-top"><div class="tarjeta-nombre">${escapeHtml(t.nombre||'Tarjeta APLI COP')}</div><span class="tarjeta-estado" style="${vencida?'background:#f8d7da;color:#721c24;':''}">${escapeHtml(estado)}</span></div>
+        <div style="font-size:10px;color:#bbb;">CLAVE DE TARJETA</div>
+        <div class="tarjeta-clave" data-clave="${escapeHtml(t.clave||'')}" data-visible="false">••••••••••••</div>
+        <div class="tarjeta-key-actions"><button type="button" onclick="alternarClaveTarjeta(this)">Mostrar clave</button><button type="button" onclick="copiarClaveTarjeta(this)">Copiar clave</button></div>
+        <div class="tarjeta-datos"><div>Saldo disponible<strong>ARS ${Number(t.saldo||0).toLocaleString('es-AR')}</strong></div><div>Plan<strong>${escapeHtml(t.plan||plan.nombre)}</strong></div><div>Creada<strong>${t.creado_en?formatearFecha(t.creado_en):'—'}</strong></div><div>Vence<strong>${t.vence_en?new Date(t.vence_en).toLocaleDateString('es-AR'):'—'}</strong></div></div>
+        <div class="tarjeta-actions"><button onclick="eliminarTarjeta('${escapeHtml(id)}')">Eliminar tarjeta</button></div>
+      </article>`;
+    }).join('');
+    document.querySelector('#screen-tarjetas .btn-continuar').disabled=tarjetas.length>=plan.limite;
+    document.querySelector('#screen-tarjetas .btn-continuar').style.opacity=tarjetas.length>=plan.limite?'.55':'1';
+    if(tarjetas.length>=plan.limite) resumen.textContent+= ' Alcanzaste el límite de tu plan.';
+  } catch(e) {
+    console.error('Cargar tarjetas:',e);
+    list.innerHTML='<div class="empty-state">No se pudieron cargar las tarjetas. Revisá la conexión y los permisos de Appwrite.</div>';
+    resumen.textContent=`Plan ${plan.nombre}: hasta ${plan.limite} tarjeta${plan.limite===1?'':'s'}.`;
+  }
+}
+async function crearTarjeta() {
+  const nombre=document.getElementById('tc-nombre').value.trim();
+  const errorEl=document.getElementById('tc-error');
+  const boton=document.getElementById('tc-crear-btn');
+  if(!nombre) { errorEl.textContent='Escribí un nombre para la tarjeta.'; return; }
+  const plan=obtenerPlanTarjetas();
+  boton.disabled=true; boton.textContent='Creando...'; errorEl.textContent='';
+  try {
+    const actual=await supa.from('tarjetas').select('id').eq('owner_email',sesion.email);
+    if(actual.error) throw actual.error;
+    if((actual.data||[]).length>=plan.limite) throw new Error('Alcanzaste el límite de tarjetas de tu plan.');
+    const ahora=new Date();
+    const vence=new Date(ahora); vence.setMonth(vence.getMonth()+18);
+    const {error}=await supa.from('tarjetas').insert({
+      owner_email:sesion.email,
+      nombre:nombre,
+      clave:generarClaveTarjeta(),
+      plan:plan.nombre,
+      creado_en:ahora.toISOString(),
+      vence_en:vence.toISOString(),
+      estado:'activa',
+      saldo:0
+    });
+    if(error) throw error;
+    cerrarModalCrearTarjeta();
+    await cargarTarjetas();
+  } catch(e) {
+    console.error('Crear tarjeta:',e);
+    errorEl.textContent=e.message||'No se pudo crear la tarjeta.';
+  } finally {
+    boton.disabled=false; boton.textContent='Crear';
+  }
+}
+function alternarClaveTarjeta(boton) {
+  const acciones=boton.closest('.tarjeta-key-actions');
+  const claveEl=acciones?.previousElementSibling;
+  if(!claveEl) return;
+  const visible=claveEl.dataset.visible==='true';
+  claveEl.textContent=visible?'••••••••••••':claveEl.dataset.clave;
+  claveEl.dataset.visible=visible?'false':'true';
+  boton.textContent=visible?'Mostrar clave':'Ocultar clave';
+}
+async function copiarClaveTarjeta(boton) {
+  const acciones=boton.closest('.tarjeta-key-actions');
+  const claveEl=acciones?.previousElementSibling;
+  const clave=claveEl?.dataset.clave||'';
+  if(!clave) return;
+  try {
+    await navigator.clipboard.writeText(clave);
+    const original=boton.textContent;
+    boton.textContent='Copiada';
+    setTimeout(()=>boton.textContent=original,1400);
+  } catch(e) {
+    alert('No se pudo copiar automáticamente. Mostrá la clave y copiala manualmente.');
+  }
+}
+
+
+async function iniciarCargaSaldo() {
+  const tarjeta_id=document.getElementById('carga-tarjeta').value;
+  const monto=Number(document.getElementById('carga-monto').value);
+  const status=document.getElementById('carga-saldo-status'), boton=document.getElementById('carga-saldo-btn');
+  status.textContent='';
+  if(!tarjeta_id) { status.textContent='Primero creá o seleccioná una tarjeta activa.'; return; }
+  if(!Number.isFinite(monto) || monto<100 || monto>500000) { status.textContent='Ingresá un importe entre $100 y $500.000.'; return; }
+  boton.disabled=true; boton.textContent='Preparando pago...';
+  try {
+    const r=await apliCall({action:'mp_crear_carga',token:APLI_TRAMITE_TOKEN,tarjeta_id,monto});
+    if(r.error || !r.data?.checkout_url) throw new Error(r.data?.error || r.error?.message || 'No se pudo iniciar el pago.');
+    window.location.href=r.data.checkout_url;
+  } catch(e) {
+    status.textContent=e.message || 'No se pudo iniciar el pago.';
+    boton.disabled=false; boton.textContent='Continuar a Mercado Pago';
+  }
+}
+async function procesarRetornoPago() {
+  const params=new URLSearchParams(window.location.search);
+  if(params.get('mp_topup')!=='1') return;
+  const payment_id=params.get('payment_id') || params.get('collection_id') || '';
+  const external_reference=params.get('external_reference') || '';
+  history.replaceState({},document.title,window.location.pathname);
+  if(!payment_id || !external_reference) { alert('Volviste de Mercado Pago, pero todavía no tenemos el identificador del pago. Revisá Mis Tarjetas.'); return; }
+  try {
+    const r=await apliCall({action:'mp_confirmar_carga',token:APLI_TRAMITE_TOKEN,payment_id,external_reference});
+    if(r.error || r.data?.error) throw new Error(r.data?.error || r.error?.message || 'No se pudo verificar el pago.');
+    alert(r.data?.acreditado ? r.data.mensaje : (r.data?.mensaje || 'El pago todavía está pendiente. El saldo se actualizará cuando Mercado Pago lo apruebe.'));
+    await cargarTarjetas();
+  } catch(e) { alert(e.message || 'No se pudo verificar el pago. Volvé a Mis Tarjetas para revisar el saldo.'); }
+}
+
+async function cargarDatosReclamo() {
+  const tarjetasEl=document.getElementById('reclamar-tarjeta');
+  const appsEl=document.getElementById('reclamar-app');
+  const errorEl=document.getElementById('reclamar-error');
+  const enviar=document.getElementById('reclamar-enviar');
+  errorEl.textContent='';
+  enviar.disabled=true;
+  tarjetasEl.innerHTML='<option value="">Cargando tarjetas...</option>';
+  appsEl.innerHTML='<option value="">Cargando aplicaciones...</option>';
+  try {
+    const [tarjetasRes,appsRes]=await Promise.all([
+      supa.from('tarjetas').select('*').eq('owner_email',sesion.email).order('creado_en',{ascending:false}),
+      supa.from('pedidos').select('*').eq('owner_email',sesion.email).order('creado_en',{ascending:false})
+    ]);
+    if(tarjetasRes.error) throw tarjetasRes.error;
+    if(appsRes.error) throw appsRes.error;
+    const tarjetas=Array.isArray(tarjetasRes.data)?tarjetasRes.data:[];
+    const apps=Array.isArray(appsRes.data)?appsRes.data:[];
+    const activas=tarjetas.filter(t=>String(t.estado||'activa').toLowerCase()==='activa' && !(t.vence_en && new Date(t.vence_en).getTime()<Date.now()));
+    tarjetasEl.innerHTML=activas.length
+      ? '<option value="">Seleccioná una tarjeta</option>'+activas.map(t=>'<option value="'+escapeHtml(t.id)+'">'+escapeHtml(t.nombre||'Tarjeta APLI COP')+' · saldo $'+Number(t.saldo||0).toLocaleString('es-AR')+'</option>').join('')
+      : '<option value="">No tenés tarjetas activas</option>';
+    appsEl.innerHTML=apps.length
+      ? '<option value="">Seleccioná una aplicación</option>'+apps.map(a=>{
+          const nombre=[a.tipo,a.estilo].filter(Boolean).join(' · ') || a.nombre || a.titulo || 'Aplicación';
+          const detalle=a.descripcion?(' — '+String(a.descripcion).slice(0,90)):'';
+          return '<option value="'+escapeHtml(a.id||a.$id||'')+'">'+escapeHtml(nombre+detalle)+'</option>';
+        }).join('')
+      : '<option value="">No tienes Ninguna app Registrada</option>';
+    enviar.disabled=!activas.length || !apps.length;
+  } catch(e) {
+    console.error('Cargar datos de reclamo:',e);
+    tarjetasEl.innerHTML='<option value="">No se pudieron cargar las tarjetas</option>';
+    appsEl.innerHTML='<option value="">No se pudieron cargar las aplicaciones</option>';
+    errorEl.textContent=e.message||'No se pudieron cargar tus datos.';
+  }
+}
+async function enviarReclamo() {
+  const tarjetaId=document.getElementById('reclamar-tarjeta').value;
+  const appId=document.getElementById('reclamar-app').value;
+  const errorEl=document.getElementById('reclamar-error');
+  const boton=document.getElementById('reclamar-enviar');
+  errorEl.textContent='';
+  if(!tarjetaId || !appId) { errorEl.textContent='Elegí una tarjeta y una aplicación.'; return; }
+  boton.disabled=true; boton.textContent='Enviando...';
+  try {
+    const [tarjetasRes,appsRes]=await Promise.all([
+      supa.from('tarjetas').select('*').eq('id',tarjetaId).eq('owner_email',sesion.email).single(),
+      supa.from('pedidos').select('*').eq('id',appId).eq('owner_email',sesion.email).single()
+    ]);
+    if(tarjetasRes.error || !tarjetasRes.data) throw tarjetasRes.error||new Error('La tarjeta seleccionada no es válida.');
+    if(appsRes.error || !appsRes.data) throw appsRes.error||new Error('La aplicación seleccionada no pertenece a tu cuenta.');
+    const tarjeta=tarjetasRes.data, app=appsRes.data;
+    if(String(tarjeta.estado||'activa').toLowerCase()!=='activa' || (tarjeta.vence_en && new Date(tarjeta.vence_en).getTime()<Date.now())) throw new Error('La tarjeta está vencida o inactiva.');
+    const nombreApp=[app.tipo,app.estilo].filter(Boolean).join(' · ') || app.nombre || app.titulo || 'Aplicación';
+    const descripcion='Solicitud de recuperación de aplicación. Tarjeta: '+String(tarjeta.nombre||'Tarjeta')+' ('+String(tarjeta.id)+'). Aplicación: '+String(nombreApp)+'. Pedido ID: '+String(app.id||app.$id||'')+'.';
+    const {error}=await supa.from('tramites').insert({
+      titulo:'Reclamo de aplicación',
+      descripcion:descripcion,
+      codigo:generarCodigo(),
+      email_usuario:sesion.email,
+      estado:'pendiente',
+      creado_por:sesion.nombre
+    });
+    if(error) throw error;
+    alert('¡Reclamo enviado! Podés seguirlo desde Trámites.');
+    volverAlMenu();
+  } catch(e) {
+    console.error('Enviar reclamo:',e);
+    errorEl.textContent=e.message||'No se pudo enviar el reclamo.';
+  } finally {
+    boton.disabled=false; boton.textContent='Enviar reclamo';
+  }
+}
+
+async function eliminarTarjeta(id) {
+  if(!id || !confirm('¿Seguro que querés eliminar esta tarjeta? Esta acción no se puede deshacer.')) return;
+  try {
+    const {error}=await supa.from('tarjetas').delete().eq('id',id);
+    if(error) throw error;
+    await cargarTarjetas();
+  } catch(e) {
+    console.error('Eliminar tarjeta:',e);
+    alert(e.message||'No se pudo eliminar la tarjeta.');
+  }
+}
+
+async function cargarPanel() {
+  try {
+    let query = supa.from('tramites').select('estado');
+    if (!sesion.esAdmin) query = query.eq('email_usuario', sesion.email);
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const total = data.length;
+    const pendientes = data.filter(t => t.estado === 'pendiente').length;
+    const aprobados = data.filter(t => t.estado === 'aprobado').length;
+    const rechazados = data.filter(t => t.estado === 'rechazado').length;
+
+    document.getElementById('stat-total').textContent = total;
+    document.getElementById('stat-pendientes').textContent = pendientes;
+    document.getElementById('stat-aprobados').textContent = aprobados;
+    document.getElementById('stat-rechazados').textContent = rechazados;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function cargarTramites() {
+  const listEl = document.getElementById('tramites-list');
+  listEl.innerHTML = '<div class="empty-state">Cargando trámites...</div>';
+
+  try {
+    let query = supa.from('tramites').select('*').order('created_at', { ascending: false });
+    if (!sesion.esAdmin) query = query.eq('email_usuario', sesion.email);    const { data, error } = await query;
+    if (error) throw error;
+
+    if (!data || data.length === 0) {
+      listEl.innerHTML = '<div class="empty-state">No hay trámites todavía.</div>';
+      return;
+    }
+
+    listEl.innerHTML = data.map(t => `
+      <div class="tramite-card" onclick="abrirTramite('${t.id}', ${sesion.esAdmin ? 'true' : 'false'})">
+        <div class="top-row">
+          <div class="titulo">${escapeHtml(t.titulo || 'Sin título')}</div>
+          <span class="badge ${t.estado || 'pendiente'}">${etiquetaEstado(t.estado)}</span>
+        </div>
+        <div class="desc">${escapeHtml(t.descripcion || '')}</div>
+        <div class="meta">${sesion.esAdmin ? escapeHtml(t.email_usuario || '') + ' · ' : ''}${formatearFecha(t.created_at)}</div>
+      </div>
+    `).join('');
+  } catch (e) {
+    console.error(e);
+    listEl.innerHTML = '<div class="empty-state">Error al cargar los trámites.</div>';
+  }
+}
+
+function abrirTramite(tramiteId, esAdmin) {
+  if (esAdmin) {
+    cargarTramiteAdmin(tramiteId);
+  } else {
+    cargarTramiteUsuario(tramiteId);
+  }
+}
+
+async function cargarTramiteUsuario(tramiteId) {
+  try {
+    const { data, error } = await supa
+      .from('tramites')
+      .select('*')
+      .eq('id', tramiteId)
+      .single();
+    
+    if (error) throw error;
+
+    tramiteEnEdicion = tramiteId;
+    document.getElementById('mvt-titulo').textContent = escapeHtml(data.titulo || 'Trámite');
+    document.getElementById('mvt-desc').textContent = escapeHtml(data.descripcion || '');
+    document.getElementById('mvt-estado').textContent = etiquetaEstado(data.estado);
+    document.getElementById('mvt-emails').textContent = data.emails_enviados || 0;
+    document.getElementById('mvt-codigo-input').value = '';
+    document.getElementById('mvt-error').textContent = '';
+    document.getElementById('modal-ver-tramite').classList.add('active');
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function cargarTramiteAdmin(tramiteId) {
+  try {
+    const { data, error } = await supa
+      .from('tramites')
+      .select('*')
+      .eq('id', tramiteId)
+      .single();
+    
+    if (error) throw error;
+
+    tramiteEnEdicion = tramiteId;
+    document.getElementById('mat-titulo').textContent = escapeHtml(data.titulo || 'Trámite');
+    document.getElementById('mat-desc').textContent = escapeHtml(data.descripcion || '');
+    document.getElementById('mat-email').textContent = escapeHtml(data.email_usuario || '');
+    document.getElementById('mat-codigo').textContent = data.codigo || '';
+    document.getElementById('mat-emails-input').value = data.emails_enviados || 0;
+    document.getElementById('mat-estado-select').value = data.estado || 'pendiente';
+    document.getElementById('modal-admin-tramite').classList.add('active');
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function cerrarModalVerTramite() {
+  document.getElementById('modal-ver-tramite').classList.remove('active');
+  tramiteEnEdicion = null;
+}
+
+function cerrarModalAdminTramite() {
+  document.getElementById('modal-admin-tramite').classList.remove('active');
+  tramiteEnEdicion = null;
+}
+
+async function enviarCodigoTramite() {
+  const codigo = document.getElementById('mvt-codigo-input').value.trim();
+  const errorEl = document.getElementById('mvt-error');
+
+  if (!codigo) { errorEl.textContent = 'Ingresá el código.'; return; }
+
+  try {
+    // Verificar que el código sea correcto
+    const { data: tramite, error: errT } = await supa
+      .from('tramites')
+      .select('*')
+      .eq('id', tramiteEnEdicion)
+      .single();
+    
+    if (errT) throw errT;
+    if (tramite.codigo !== codigo) {
+      errorEl.textContent = 'Código incorrecto.';
+      return;
+    }
+
+    // Enviar mensaje
+    const { error } = await supa.from('tramite_mensajes').insert({
+      tramite_id: tramiteEnEdicion,
+      email_remitente: sesion.email,
+      mensaje: `Código enviado: ${codigo}`
+    });
+
+    if (error) throw error;
+    cerrarModalVerTramite();
+    cargarTramites();
+  } catch (e) {
+    console.error(e);
+    errorEl.textContent = 'Error al enviar el código.';
+  }
+}
+
+async function guardarTramiteAdmin() {
+  if (!tramiteEnEdicion) return;
+
+  const emails = parseInt(document.getElementById('mat-emails-input').value) || 0;
+  const estado = document.getElementById('mat-estado-select').value;
+
+  try {
+    const { error } = await supa
+      .from('tramites')
+      .update({ estado, emails_enviados: emails })
+      .eq('id', tramiteEnEdicion);
+    
+    if (error) throw error;
+    cerrarModalAdminTramite();
+    cargarTramites();
+  } catch (e) {
+    console.error(e);
+    alert('Error al guardar.');
+  }
+}
+
+function abrirModalNuevoTramite() {
+  document.getElementById('nt-titulo').value = '';
+  document.getElementById('nt-descripcion').value = '';
+  document.getElementById('nt-codigo').value = generarCodigo();
+  document.getElementById('nt-email-usuario').value = '';
+  document.getElementById('nt-error').textContent = '';
+  document.getElementById('modal-nuevo-tramite').classList.add('active');
+}
+
+function cerrarModalNuevoTramite() {
+  document.getElementById('modal-nuevo-tramite').classList.remove('active');
+}
+
+async function crearTramite() {
+  const titulo = document.getElementById('nt-titulo').value.trim();
+  const descripcion = document.getElementById('nt-descripcion').value.trim();
+  const codigo = document.getElementById('nt-codigo').value.trim();
+  const email_usuario = document.getElementById('nt-email-usuario').value.trim();
+  const errEl = document.getElementById('nt-error');
+
+  if (!titulo) { errEl.textContent = 'Poné un título.'; return; }
+  if (!codigo) { errEl.textContent = 'Poné un código.'; return; }
+  if (!email_usuario) { errEl.textContent = 'Poné un email de usuario.'; return; }
+
+  try {
+    const { error } = await supa.from('tramites').insert({
+      titulo, descripcion, codigo,
+      email_usuario, estado: 'pendiente',
+      creado_por: sesion.nombre
+    });
+
+    if (error) throw error;
+    cerrarModalNuevoTramite();
+    cargarTramites();
+  } catch (e) {
+    console.error(e);
+    errEl.textContent = 'Error al crear el trámite.';
+  }
+}
+
+// Mensajes
+async function cargarMensajesList() {
+  const listEl = document.getElementById('mensajes-list');
+  listEl.innerHTML = '<div class="empty-state">Cargando mensajes...</div>';
+
+  try {
+    let query = supa.from('tramites').select('id, titulo, email_usuario');
+    if (!sesion.esAdmin) query = query.eq('email_usuario', sesion.email);
+    
+    const { data: tramites, error: errT } = await query;
+    if (errT) throw errT;
+
+    if (!tramites || tramites.length === 0) {
+      listEl.innerHTML = '<div class="empty-state">No hay trámites.</div>';
+      return;
+    }
+
+    let html = '';
+    for (const t of tramites) {
+      const { count: numMensajes } = await supa
+        .from('tramite_mensajes')
+        .select('id', { count: 'exact', head: true })
+        .eq('tramite_id', t.id);
+
+      html += `
+        <div class="tramite-card" onclick="abrirChat('${t.id}', '${escapeHtml(t.titulo)}')" style="cursor:pointer;">
+          <div class="titulo">${escapeHtml(t.titulo)}</div>
+          <div class="meta">${sesion.esAdmin ? escapeHtml(t.email_usuario) + ' · ' : ''}${numMensajes || 0} mensajes</div>
+        </div>
+      `;
+    }
+
+    listEl.innerHTML = html;
+  } catch (e) {
+    console.error(e);
+    listEl.innerHTML = '<div class="empty-state">Error al cargar.</div>';
+  }
+}
+
+async function abrirChat(tramiteId, titulo) {
+  chatTramiteId = tramiteId;
+  document.getElementById('chat-titulo').textContent = `Chat - ${titulo}`;
+  document.getElementById('chat-input').value = '';
+
+  try {
+    const { data, error } = await supa
+      .from('tramite_mensajes')
+      .select('*')
+      .eq('tramite_id', tramiteId)
+      .order('created_at', { ascending: true });
+
+    if (error) throw error;
+
+    const chatEl = document.getElementById('chat-mensajes');
+    chatEl.innerHTML = (data || []).map(m => `
+      <div class="mensaje ${m.email_remitente === sesion.email ? 'usuario' : 'admin'}">
+        ${escapeHtml(m.mensaje)}
+        <div class="mensaje-time">${formatearFecha(m.created_at)}</div>
+      </div>
+    `).join('');
+
+    chatEl.scrollTop = chatEl.scrollHeight;
+
+    // Marcar como leído
+    await supa
+      .from('tramite_mensajes')
+      .update({ leido: true })
+      .eq('tramite_id', tramiteId);
+
+    document.getElementById('modal-chat').classList.add('active');
+    actualizarBadgeMensajes();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function enviarMensajeChat() {
+  const msg = document.getElementById('chat-input').value.trim();
+  if (!msg || !chatTramiteId) return;
+
+  try {
+    await supa.from('tramite_mensajes').insert({
+      tramite_id: chatTramiteId,
+      email_remitente: sesion.email,
+      mensaje: msg
+    });
+
+    document.getElementById('chat-input').value = '';
+    abrirChat(chatTramiteId, document.getElementById('chat-titulo').textContent.replace('Chat - ', ''));
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function cerrarChat() {
+  document.getElementById('modal-chat').classList.remove('active');
+  chatTramiteId = null;
+}
+
+async function actualizarBadgeMensajes() {
+  try {
+    const { count } = await supa
+      .from('tramite_mensajes')
+      .select('id', { count: 'exact', head: true })
+      .eq('leido', false);
+
+    const badge = document.getElementById('badge-mensajes');
+    if (count > 0) {
+      badge.textContent = count;
+      badge.style.display = 'flex';
+    } else {
+      badge.style.display = 'none';
+    }
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+// Cerrar chat desde afuera
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'modal-chat') cerrarChat();
+});
+</script>
+</body>
+</html>
++p.precio.toLocaleString('es-AR')}/mes</div><p>Hasta ${p.limite} tarjeta${p.limite===1?'':'s'}</p></article>`).join('');
 }
 function abrirModalCrearTarjeta() {
   const plan=obtenerPlanTarjetas();
