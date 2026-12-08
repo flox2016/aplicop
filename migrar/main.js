@@ -552,7 +552,8 @@ async function walletGetOrCreate(db,email) {
   const walletId='wallet_'+(await sha256hex(String(email).toLowerCase())).slice(0,24);
   try {
     return await db.getDocument(DB_ID,T.billeteras,walletId);
-  } catch (_) {
+  } catch (error) {
+    if (error?.code !== 404 && error?.status !== 404) throw error;
     return await db.createDocument(DB_ID,T.billeteras,walletId,{
       owner_email:String(email).toLowerCase(),
       saldo:0,
@@ -668,16 +669,6 @@ async function walletAdminResolver({ token='', solicitud_id='', decision='' }) {
 
   if(decision==='rechazar') {
     await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'rechazado'});
-    const movementId='mov_'+(await sha256hex(id)).slice(0,24);
-    try {
-      await db.createDocument(DB_ID,T.movimientos_billetera,movementId,{
-        owner_email:payment.owner_email, tipo:'carga', monto:Number(payment.monto||0),
-        moneda:payment.moneda||'ARS', estado:'rechazado',
-        descripcion:'Solicitud de carga rechazada',
-        referencia:String(payment.payment_id||payment.external_reference||''),
-        creado_en:new Date().toISOString(), admin_email:admin.email
-      });
-    } catch (_) {}
     return json({ ok:true, estado:'rechazado', mensaje:'Solicitud rechazada.' });
   }
 
@@ -707,7 +698,8 @@ async function walletAdminResolver({ token='', solicitud_id='', decision='' }) {
       referencia:String(payment.payment_id||payment.external_reference||''),
       creado_en:now, admin_email:admin.email
     });
-    const updated=await db.updateDocument(DB_ID,T.billeteras,wallet.$id||wallet.$rowId||('wallet_'+(await sha256hex(String(payment.owner_email).toLowerCase())).slice(0,24)),{
+    const walletId='wallet_'+(await sha256hex(String(payment.owner_email).toLowerCase())).slice(0,24);
+    const updated=await db.updateDocument(DB_ID,T.billeteras,walletId,{
       saldo:Math.round((Number(wallet.saldo||0)+amount)*100)/100,
       actualizado_en:now
     });
