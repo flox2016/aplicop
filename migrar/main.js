@@ -647,10 +647,8 @@ async function walletHistorial({ token='' }) {
   const user = await checkToken(token);
   if (!user) return json({ error:'Sesión inválida.' }, 401);
   const db = mkDB();
-  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[
-    Query.equal('owner_email',user.email), Query.limit(100)
-  ]);
-  const rows = (result.documents || []).map(row=>({...row,id:row.$id}));
+  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
+  const rows = (result.documents || []).filter(row=>String(row.owner_email||'').toLowerCase()===user.email.toLowerCase()).map(row=>({...row,id:row.$id}));
   rows.sort((a,b)=>String(b.creado_en||'').localeCompare(String(a.creado_en||'')));
   return json({ data:rows });
 }
@@ -676,12 +674,12 @@ async function walletSolicitarCarga({ token='', tarjeta_id='', monto=0, referenc
   if (String(card.estado||'activa').toLowerCase()!=='activa' || (card.vence_en && new Date(card.vence_en).getTime()<Date.now())) {
     return json({ error:'Solo podés cargar saldo en una tarjeta activa y vigente.' },409);
   }
-  const duplicate = await db.listDocuments(DB_ID,T.pagos_tarjetas,[
-    Query.equal('owner_email',user.email),
-    Query.equal('payment_id',transferRef),
-    Query.limit(1)
-  ]);
-  if ((duplicate.documents||[]).length) return json({ error:'Ya existe una solicitud con esa referencia de transferencia.' },409);
+  const previous = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
+  const duplicate = (previous.documents||[]).some(row=>
+    String(row.owner_email||'').toLowerCase()===user.email.toLowerCase() &&
+    String(row.payment_id||'').trim()===transferRef
+  );
+  if (duplicate) return json({ error:'Ya existe una solicitud con esa referencia de transferencia.' },409);
   const externalReference = 'APLI-TR-' + rand(12).toUpperCase();
   const created = await db.createDocument(DB_ID,T.pagos_tarjetas,ID.unique(),{
     owner_email:user.email,
@@ -706,10 +704,8 @@ async function walletAdminListar({ token='' }) {
   const admin = await requireAdmin(token);
   if (!admin) return json({ error:'Acceso de administrador requerido.' },403);
   const db = mkDB();
-  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[
-    Query.equal('estado','pendiente'), Query.limit(100)
-  ]);
-  const rows = (result.documents||[]).map(row=>({...row,id:row.$id}));
+  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
+  const rows = (result.documents||[]).filter(row=>row.estado==='pendiente').map(row=>({...row,id:row.$id}));
   rows.sort((a,b)=>String(a.creado_en||'').localeCompare(String(b.creado_en||'')));
   return json({ data:rows });
 }
