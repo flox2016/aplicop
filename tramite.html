@@ -487,8 +487,6 @@
         <h3>＋ Solicitar carga de saldo</h3>
         <p>Transferí desde tu banco y enviá la referencia de la operación. El administrador revisará la transferencia y acreditará el saldo en la tarjeta seleccionada.</p>
         <div id="wallet-bank-details" class="wallet-bank-details">Cargando datos bancarios...</div>
-        <label for="carga-tarjeta">Tarjeta que recibirá el saldo</label>
-        <select id="carga-tarjeta"><option value="">Cargando tarjetas...</option></select>
         <label for="carga-monto">Importe en pesos argentinos</label>
         <input id="carga-monto" type="number" min="100" max="500000" step="1" placeholder="Ej.: 1000">
         <label for="carga-referencia">Número o referencia de transferencia</label>
@@ -1102,17 +1100,15 @@ async function cargarBilletera() {
   totalEl.textContent='Cargando saldo...';
   historyEl.innerHTML='<div class="empty-state">Cargando movimientos...</div>';
   try {
-    const [cardsRes,infoRes,historyRes]=await Promise.all([
-      supa.from('tarjetas').select('*').order('creado_en',{ascending:false}),
+    const [infoRes,historyRes]=await Promise.all([
       apliCall({action:'wallet_info',token:APLI_TRAMITE_TOKEN}),
       apliCall({action:'wallet_historial',token:APLI_TRAMITE_TOKEN})
     ]);
-    if(cardsRes.error) throw cardsRes.error;
-    const cards=Array.isArray(cardsRes.data)?cardsRes.data:[];
-    const total=cards.reduce((sum,c)=>sum+Math.max(0,Number(c.saldo)||0),0);
-    totalEl.textContent='ARS $'+total.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+    if(infoRes.error) throw new Error(infoRes.error.message||'No se pudo consultar el saldo.');
+    const total=Number(infoRes.data?.saldo||0);
+    totalEl.textContent=(infoRes.data?.moneda||'ARS')+' $'+total.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
     const bank=infoRes.data?.bank||{};
-    if(infoRes.error || !infoRes.data?.configurado) {
+    if(!infoRes.data?.configurado) {
       bankEl.innerHTML='<strong>Datos bancarios todavía no configurados.</strong><br>El administrador debe cargar el alias o CBU de APLI COP en las variables de la función.';
     } else {
       bankEl.innerHTML='<strong>Datos para transferir</strong><br>'+
@@ -1122,18 +1118,17 @@ async function cargarBilletera() {
         (bank.alias?'<b>Alias:</b> '+escapeHtml(bank.alias)+'<br>':'')+
         (bank.cbu?'<b>CBU:</b> '+escapeHtml(bank.cbu):'');
     }
-    const rows=Array.isArray(historyRes.data)?historyRes.data:[];
     if(historyRes.error) throw new Error(historyRes.error.message||'No se pudo cargar el historial.');
+    const rows=Array.isArray(historyRes.data)?historyRes.data:[];
     historyEl.innerHTML=rows.length?rows.map(x=>{
       const estado=String(x.estado||'pendiente');
       const color=estado==='acreditado'?'#187344':(estado==='rechazado'?'#a52b2b':'#9a6900');
       return '<article class="wallet-movement"><strong>$'+Number(x.monto||0).toLocaleString('es-AR')+'</strong> · '+escapeHtml(x.moneda||'ARS')+
         '<br>Estado: <b style="color:'+color+'">'+escapeHtml(estado)+'</b>'+
-        '<br>Tarjeta: '+escapeHtml(x.tarjeta_id||'—')+
-        '<br>Referencia: '+escapeHtml(x.payment_id||'—')+
+        '<br>'+escapeHtml(x.descripcion||'Movimiento de billetera')+
+        '<br>Referencia: '+escapeHtml(x.referencia||'—')+
         '<br><span style="color:#87909d">'+escapeHtml(formatearFecha(x.creado_en))+'</span></article>';
     }).join(''):'<div class="empty-state">Todavía no tenés movimientos.</div>';
-    await cargarTarjetas();
   } catch(e) {
     console.error('Billetera:',e);
     totalEl.textContent='No disponible';
@@ -1142,18 +1137,16 @@ async function cargarBilletera() {
 }
 
 async function iniciarCargaSaldo() {
-  const tarjeta_id=document.getElementById('carga-tarjeta').value;
   const monto=Number(document.getElementById('carga-monto').value);
   const referencia=document.getElementById('carga-referencia').value.trim();
   const status=document.getElementById('carga-saldo-status');
   const boton=document.getElementById('carga-saldo-btn');
   status.textContent='';
-  if(!tarjeta_id) { status.textContent='Primero creá o seleccioná una tarjeta activa.'; return; }
   if(!Number.isFinite(monto)||monto<100||monto>500000) { status.textContent='Ingresá un importe entre $100 y $500.000.'; return; }
   if(referencia.length<4) { status.textContent='Ingresá el número o referencia de la transferencia.'; return; }
   boton.disabled=true; boton.textContent='Enviando solicitud...';
   try {
-    const r=await apliCall({action:'wallet_solicitar_carga',token:APLI_TRAMITE_TOKEN,tarjeta_id,monto,referencia});
+    const r=await apliCall({action:'wallet_solicitar_carga',token:APLI_TRAMITE_TOKEN,monto,referencia});
     if(r.error || !r.data || !r.data.ok) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudo enviar la solicitud.');
     status.textContent=r.data.mensaje||'Solicitud enviada. Queda pendiente de revisión.';
     document.getElementById('carga-monto').value='';
@@ -1178,7 +1171,7 @@ async function cargarSolicitudesWalletAdmin() {
     list.innerHTML=rows.map(x=>'<article class="wallet-request">'+
       '<strong>$'+Number(x.monto||0).toLocaleString('es-AR')+' '+escapeHtml(x.moneda||'ARS')+'</strong>'+
       '<br>Usuario: '+escapeHtml(x.owner_email||'')+
-      '<br>Tarjeta ID: '+escapeHtml(x.tarjeta_id||'')+
+      '<br>Destino: Billetera APLI COP'+
       '<br>Referencia bancaria: <b>'+escapeHtml(x.payment_id||'Sin referencia')+'</b>'+
       '<br>Solicitud: '+escapeHtml(formatearFecha(x.creado_en))+
       '<div class="wallet-admin-actions">'+
