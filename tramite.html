@@ -283,6 +283,17 @@
   .carga-saldo-panel select,.carga-saldo-panel input { width:100%; box-sizing:border-box; padding:11px; border:1px solid #d6dce5; border-radius:9px; background:#fff; font:inherit; }
   .carga-saldo-panel small { display:block; color:#718096; font-size:11px; line-height:1.4; margin-top:8px; }
   .carga-saldo-status { color:#24527a; font-size:12px; margin-top:8px; min-height:16px; }
+  .wallet-balance { background:linear-gradient(135deg,#202a44,#354c70); color:#fff; border-radius:16px; padding:20px; margin-bottom:16px; }
+  .wallet-kicker { font-size:11px; opacity:.75; letter-spacing:1px; }
+  .wallet-amount { font-size:30px; font-weight:800; margin:8px 0; overflow-wrap:anywhere; }
+  .wallet-balance p { font-size:12px; opacity:.8; line-height:1.4; }
+  .wallet-bank-details { background:#fff; border:1px solid #e3e8ef; border-radius:10px; padding:12px; font-size:12px; color:#39465a; line-height:1.65; margin:10px 0; overflow-wrap:anywhere; }
+  .wallet-movement,.wallet-request { background:#fff; border:1px solid #e7eaf0; border-radius:12px; padding:13px; margin-bottom:10px; font-size:12px; color:#39465a; }
+  .wallet-movement strong,.wallet-request strong { color:#222; }
+  .wallet-admin-actions { display:flex; gap:8px; margin-top:10px; }
+  .wallet-admin-actions button { flex:1; border:0; border-radius:9px; padding:10px; font-weight:700; cursor:pointer; }
+  .wallet-approve { background:#d9f3e3; color:#17663a; }
+  .wallet-reject { background:#fde2e2; color:#9b2525; }
   .admin-link { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #ccc; cursor: pointer; }
 </style>
 </head>
@@ -365,9 +376,19 @@
         <div class="label">Mis Tarjetas</div>
         <div class="arrow">›</div>
       </div>
+      <div class="menu-item" onclick="abrirSeccion('billetera')">
+        <div class="icon">👛</div>
+        <div class="label">Mi Billetera</div>
+        <div class="arrow">›</div>
+      </div>
       <div class="menu-item" onclick="abrirSeccion('planes')">
         <div class="icon">⭐</div>
         <div class="label">Planes</div>
+        <div class="arrow">›</div>
+      </div>
+      <div class="menu-item" id="menu-admin-cargas" style="display:none;" onclick="abrirSeccion('admin-cargas')">
+        <div class="icon">🧾</div>
+        <div class="label">Aprobar cargas de saldo</div>
         <div class="arrow">›</div>
       </div>
       <div class="menu-item" onclick="abrirSeccion('reclamar')">
@@ -445,14 +466,51 @@
     </div>
     <div class="sub-body">
       <div class="tarjetas-info" id="tarjetas-resumen">Cargando tu plan...</div>
-      <section class="carga-saldo-panel">
-        <h3>＋ Cargar saldo</h3><p>Elegí una tarjeta e ingresá cuánto querés cargar. El pago se realiza en Mercado Pago.</p>
-        <label for="carga-tarjeta">Tarjeta</label><select id="carga-tarjeta"><option value="">Cargando tarjetas...</option></select>
-        <label for="carga-monto">Importe en pesos argentinos</label><input id="carga-monto" type="number" min="100" max="500000" step="1" placeholder="Ej.: 1000">
-        <button class="btn-continuar" id="carga-saldo-btn" type="button" style="width:100%;justify-content:center;margin-top:12px;" onclick="iniciarCargaSaldo()">Continuar a Mercado Pago</button>
-        <p class="carga-saldo-status" id="carga-saldo-status" role="status"></p><small>El saldo se acredita únicamente después de verificar el pago aprobado en el servidor.</small>
-      </section><div id="tarjetas-list"><div class="empty-state">Cargando tarjetas...</div></div>
+<div id="tarjetas-list"><div class="empty-state">Cargando tarjetas...</div></div>
       <button class="btn-continuar" style="width:100%;justify-content:center;margin-top:12px;" onclick="abrirModalCrearTarjeta()">＋ Crear Tarjeta</button>
+    </div>
+  </div>
+
+  <!-- BILLETERA -->
+  <div class="screen" id="screen-billetera">
+    <div class="sub-header">
+      <button class="back-btn" onclick="volverAlMenu()">‹</button>
+      <h2>Mi Billetera</h2>
+    </div>
+    <div class="sub-body">
+      <section class="wallet-balance">
+        <div class="wallet-kicker">SALDO TOTAL DISPONIBLE</div>
+        <div class="wallet-amount" id="wallet-total">ARS $0</div>
+        <p>Es la suma de los saldos disponibles de tus tarjetas APLI COP.</p>
+      </section>
+      <section class="carga-saldo-panel">
+        <h3>＋ Solicitar carga de saldo</h3>
+        <p>Transferí desde tu banco y enviá la referencia de la operación. El administrador revisará la transferencia y acreditará el saldo en la tarjeta seleccionada.</p>
+        <div id="wallet-bank-details" class="wallet-bank-details">Cargando datos bancarios...</div>
+        <label for="carga-tarjeta">Tarjeta que recibirá el saldo</label>
+        <select id="carga-tarjeta"><option value="">Cargando tarjetas...</option></select>
+        <label for="carga-monto">Importe en pesos argentinos</label>
+        <input id="carga-monto" type="number" min="100" max="500000" step="1" placeholder="Ej.: 1000">
+        <label for="carga-referencia">Número o referencia de transferencia</label>
+        <input id="carga-referencia" type="text" maxlength="180" placeholder="ID o referencia que figura en tu banco">
+        <button class="btn-continuar" id="carga-saldo-btn" type="button" style="width:100%;justify-content:center;margin-top:12px;" onclick="iniciarCargaSaldo()">Enviar solicitud</button>
+        <p class="carga-saldo-status" id="carga-saldo-status" role="status"></p>
+        <small>La solicitud queda pendiente. El saldo no se acredita hasta que el administrador verifique la transferencia.</small>
+      </section>
+      <h3 style="margin:18px 0 10px;">Movimientos recientes</h3>
+      <div id="wallet-history"><div class="empty-state">Cargando movimientos...</div></div>
+    </div>
+  </div>
+
+  <!-- ADMINISTRAR CARGAS -->
+  <div class="screen" id="screen-admin-cargas">
+    <div class="sub-header">
+      <button class="back-btn" onclick="volverAlMenu()">‹</button>
+      <h2>Solicitudes de carga</h2>
+    </div>
+    <div class="sub-body">
+      <p style="font-size:13px;color:#666;margin-bottom:14px;">Revisá la transferencia en tu banco antes de aprobar. Al aprobar, el saldo se acredita una sola vez en la tarjeta indicada.</p>
+      <div id="wallet-admin-list"><div class="empty-state">Cargando solicitudes...</div></div>
     </div>
   </div>
 
@@ -876,9 +934,11 @@ function entrarAlMenu() {
     ? 'Ingresaste como Admin'
     : `Hola, ${sesion.nombre}`;
   document.getElementById('fab-nuevo-tramite').style.display = sesion.esAdmin ? 'flex' : 'none';
+  const adminCargas=document.getElementById('menu-admin-cargas');
+  if(adminCargas) adminCargas.style.display=sesion.esAdmin?'flex':'none';
   actualizarBadgeMensajes();
   mostrarPantalla('screen-menu');
-  if (!sesion.esAdmin) procesarRetornoPago();
+  if (!sesion.esAdmin) cargarBilletera();
 }
 
 function volverAlMenu() { mostrarPantalla('screen-menu'); actualizarBadgeMensajes(); }
@@ -894,6 +954,8 @@ function abrirSeccion(nombre) {
   if (nombre === 'tramites') { mostrarPantalla('screen-tramites'); cargarTramites(); }
   if (nombre === 'mensajes') { mostrarPantalla('screen-mensajes'); cargarMensajesList(); }
   if (nombre === 'tarjetas') { mostrarPantalla('screen-tarjetas'); cargarTarjetas(); }
+  if (nombre === 'billetera') { mostrarPantalla('screen-billetera'); cargarBilletera(); }
+  if (nombre === 'admin-cargas' && sesion.esAdmin) { mostrarPantalla('screen-admin-cargas'); cargarSolicitudesWalletAdmin(); }
   if (nombre === 'planes') { mostrarPantalla('screen-planes'); mostrarPlanActual(); }
   if (nombre === 'reclamar') { mostrarPantalla('screen-reclamar'); cargarDatosReclamo(); }
 }
@@ -1032,33 +1094,114 @@ async function copiarClaveTarjeta(boton) {
 }
 
 
+async function cargarBilletera() {
+  const totalEl=document.getElementById('wallet-total');
+  const bankEl=document.getElementById('wallet-bank-details');
+  const historyEl=document.getElementById('wallet-history');
+  if(!totalEl || !bankEl || !historyEl) return;
+  totalEl.textContent='Cargando saldo...';
+  historyEl.innerHTML='<div class="empty-state">Cargando movimientos...</div>';
+  try {
+    const [cardsRes,infoRes,historyRes]=await Promise.all([
+      supa.from('tarjetas').select('*').order('creado_en',{ascending:false}),
+      apliCall({action:'wallet_info',token:APLI_TRAMITE_TOKEN}),
+      apliCall({action:'wallet_historial',token:APLI_TRAMITE_TOKEN})
+    ]);
+    if(cardsRes.error) throw cardsRes.error;
+    const cards=Array.isArray(cardsRes.data)?cardsRes.data:[];
+    const total=cards.reduce((sum,c)=>sum+Math.max(0,Number(c.saldo)||0),0);
+    totalEl.textContent='ARS $'+total.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
+    const bank=infoRes.data?.bank||{};
+    if(infoRes.error || !infoRes.data?.configurado) {
+      bankEl.innerHTML='<strong>Datos bancarios todavía no configurados.</strong><br>El administrador debe cargar el alias o CBU de APLI COP en las variables de la función.';
+    } else {
+      bankEl.innerHTML='<strong>Datos para transferir</strong><br>'+
+        (bank.nombre?'<b>Banco:</b> '+escapeHtml(bank.nombre)+'<br>':'')+
+        (bank.titular?'<b>Titular:</b> '+escapeHtml(bank.titular)+'<br>':'')+
+        (bank.cuit?'<b>CUIT:</b> '+escapeHtml(bank.cuit)+'<br>':'')+
+        (bank.alias?'<b>Alias:</b> '+escapeHtml(bank.alias)+'<br>':'')+
+        (bank.cbu?'<b>CBU:</b> '+escapeHtml(bank.cbu):'');
+    }
+    const rows=Array.isArray(historyRes.data?.data)?historyRes.data.data:[];
+    if(historyRes.error) throw new Error(historyRes.error.message||'No se pudo cargar el historial.');
+    historyEl.innerHTML=rows.length?rows.map(x=>{
+      const estado=String(x.estado||'pendiente');
+      const color=estado==='acreditado'?'#187344':(estado==='rechazado'?'#a52b2b':'#9a6900');
+      return '<article class="wallet-movement"><strong>$'+Number(x.monto||0).toLocaleString('es-AR')+'</strong> · '+escapeHtml(x.moneda||'ARS')+
+        '<br>Estado: <b style="color:'+color+'">'+escapeHtml(estado)+'</b>'+
+        '<br>Tarjeta: '+escapeHtml(x.tarjeta_id||'—')+
+        '<br>Referencia: '+escapeHtml(x.payment_id||'—')+
+        '<br><span style="color:#87909d">'+escapeHtml(formatearFecha(x.creado_en))+'</span></article>';
+    }).join(''):'<div class="empty-state">Todavía no tenés movimientos.</div>';
+    await cargarTarjetas();
+  } catch(e) {
+    console.error('Billetera:',e);
+    totalEl.textContent='No disponible';
+    historyEl.innerHTML='<div class="empty-state">'+escapeHtml(e.message||'No se pudo cargar la billetera.')+'</div>';
+  }
+}
+
 async function iniciarCargaSaldo() {
   const tarjeta_id=document.getElementById('carga-tarjeta').value;
   const monto=Number(document.getElementById('carga-monto').value);
-  const status=document.getElementById('carga-saldo-status'), boton=document.getElementById('carga-saldo-btn');
+  const referencia=document.getElementById('carga-referencia').value.trim();
+  const status=document.getElementById('carga-saldo-status');
+  const boton=document.getElementById('carga-saldo-btn');
   status.textContent='';
   if(!tarjeta_id) { status.textContent='Primero creá o seleccioná una tarjeta activa.'; return; }
-  if(!Number.isFinite(monto) || monto<100 || monto>500000) { status.textContent='Ingresá un importe entre $100 y $500.000.'; return; }
-  boton.disabled=true; boton.textContent='Preparando pago...';
+  if(!Number.isFinite(monto)||monto<100||monto>500000) { status.textContent='Ingresá un importe entre $100 y $500.000.'; return; }
+  if(referencia.length<4) { status.textContent='Ingresá el número o referencia de la transferencia.'; return; }
+  boton.disabled=true; boton.textContent='Enviando solicitud...';
   try {
-    const r=await apliCall({action:'mp_crear_carga',token:APLI_TRAMITE_TOKEN,tarjeta_id:tarjeta_id,monto:monto});
-    if(r.error || !r.data || !r.data.checkout_url) throw new Error((r.data && r.data.error) || (r.error && r.error.message) || 'No se pudo iniciar el pago.');
-    window.location.href=r.data.checkout_url;
-  } catch(e) { status.textContent=e.message || 'No se pudo iniciar el pago.'; boton.disabled=false; boton.textContent='Continuar a Mercado Pago'; }
+    const r=await apliCall({action:'wallet_solicitar_carga',token:APLI_TRAMITE_TOKEN,tarjeta_id,monto,referencia});
+    if(r.error || !r.data || !r.data.ok) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudo enviar la solicitud.');
+    status.textContent=r.data.mensaje||'Solicitud enviada. Queda pendiente de revisión.';
+    document.getElementById('carga-monto').value='';
+    document.getElementById('carga-referencia').value='';
+    await cargarBilletera();
+  } catch(e) {
+    status.textContent=e.message||'No se pudo enviar la solicitud.';
+  } finally {
+    boton.disabled=false; boton.textContent='Enviar solicitud';
+  }
 }
-async function procesarRetornoPago() {
-  const params=new URLSearchParams(window.location.search);
-  if(params.get('mp_topup')!=='1') return;
-  const payment_id=params.get('payment_id') || params.get('collection_id') || '';
-  const external_reference=params.get('external_reference') || '';
-  history.replaceState({},document.title,window.location.pathname);
-  if(!payment_id || !external_reference) { alert('Volviste de Mercado Pago, pero todavía no tenemos el identificador del pago. Revisá Mis Tarjetas.'); return; }
+
+async function cargarSolicitudesWalletAdmin() {
+  const list=document.getElementById('wallet-admin-list');
+  if(!list || !sesion.esAdmin) return;
+  list.innerHTML='<div class="empty-state">Cargando solicitudes...</div>';
   try {
-    const r=await apliCall({action:'mp_confirmar_carga',token:APLI_TRAMITE_TOKEN,payment_id:payment_id,external_reference:external_reference});
-    if(r.error || (r.data && r.data.error)) throw new Error((r.data && r.data.error) || (r.error && r.error.message) || 'No se pudo verificar el pago.');
-    alert(r.data && r.data.acreditado ? r.data.mensaje : ((r.data && r.data.mensaje) || 'El pago todavía está pendiente. El saldo se actualizará cuando Mercado Pago lo apruebe.'));
-    await cargarTarjetas();
-  } catch(e) { alert(e.message || 'No se pudo verificar el pago. Volvé a Mis Tarjetas para revisar el saldo.'); }
+    const r=await apliCall({action:'wallet_admin_listar',token:APLI_TRAMITE_TOKEN});
+    if(r.error || !r.data || r.data.error) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudieron cargar las solicitudes.');
+    const rows=Array.isArray(r.data.data)?r.data.data:[];
+    if(!rows.length) { list.innerHTML='<div class="empty-state">No hay cargas pendientes.</div>'; return; }
+    list.innerHTML=rows.map(x=>'<article class="wallet-request">'+
+      '<strong>$'+Number(x.monto||0).toLocaleString('es-AR')+' '+escapeHtml(x.moneda||'ARS')+'</strong>'+
+      '<br>Usuario: '+escapeHtml(x.owner_email||'')+
+      '<br>Tarjeta ID: '+escapeHtml(x.tarjeta_id||'')+
+      '<br>Referencia bancaria: <b>'+escapeHtml(x.payment_id||'Sin referencia')+'</b>'+
+      '<br>Solicitud: '+escapeHtml(formatearFecha(x.creado_en))+
+      '<div class="wallet-admin-actions">'+
+      '<button class="wallet-approve" onclick="resolverCargaWallet(\''+escapeHtml(x.id)+'\',\'aprobar\')">Aprobar y acreditar</button>'+
+      '<button class="wallet-reject" onclick="resolverCargaWallet(\''+escapeHtml(x.id)+'\',\'rechazar\')">Rechazar</button>'+
+      '</div></article>').join('');
+  } catch(e) {
+    console.error('Solicitudes de billetera:',e);
+    list.innerHTML='<div class="empty-state">'+escapeHtml(e.message||'Error al cargar solicitudes.')+'</div>';
+  }
+}
+
+async function resolverCargaWallet(id,decision) {
+  const accion=decision==='aprobar'?'aprobar y acreditar':'rechazar';
+  if(!confirm('¿Confirmás '+accion+' esta solicitud? Verificá primero la transferencia en el banco.')) return;
+  try {
+    const r=await apliCall({action:'wallet_admin_resolver',token:APLI_TRAMITE_TOKEN,solicitud_id:id,decision});
+    if(r.error || !r.data || !r.data.ok) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudo procesar la solicitud.');
+    alert(r.data.mensaje||'Solicitud procesada.');
+    await cargarSolicitudesWalletAdmin();
+  } catch(e) {
+    alert(e.message||'No se pudo procesar la solicitud.');
+  }
 }
 
 async function cargarDatosReclamo() {
