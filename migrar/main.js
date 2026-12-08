@@ -23,7 +23,6 @@ const GROQ_KEY    = process.env.GROQ_API_KEY || '';
 const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
 const JWT_SECRET  = process.env.JWT_SECRET || '';
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').toLowerCase();
-const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN || ''; // compatibilidad con el flujo anterior; la billetera manual no lo usa
 const BANK_NAME = process.env.BANK_NAME || '';
 const BANK_ALIAS = process.env.BANK_ALIAS || '';
 const BANK_CBU = process.env.BANK_CBU || '';
@@ -166,8 +165,6 @@ async function handleRequest({ req }) {
       case 'tramite_auth': return await tramiteAuth(body);
       case 'tramite_oauth_session': return await tramiteOAuthSession(body);
       case 'tramite_data': return await tramiteData(body);
-      case 'mp_crear_carga': return await mpCrearCarga(body);
-      case 'mp_confirmar_carga': return await mpConfirmarCarga(body); // compatibilidad anterior
       case 'wallet_info': return await walletInfo(body);
       case 'wallet_historial': return await walletHistorial(body);
       case 'wallet_solicitar_carga': return await walletSolicitarCarga(body);
@@ -543,91 +540,6 @@ async function tramiteOAuthSession({ access_token='' }) {
   return json({ ok:true, token:sessionToken, email, nombre:String(oauth.user_name || '') });
 }
 
-
-// ═══════════════════════════════════════════════
-// CARGAS DE SALDO CON MERCADO PAGO (Checkout Pro)
-// Requiere tabla Appwrite pagos_tarjetas y MP_ACCESS_TOKEN en variables de entorno.
-async function mpCrearCarga({ token='', tarjeta_id='', monto=0 }) {
-  const u = await checkToken(token);
-  if (!u) return json({ error:'No autorizado.' }, 401);
-  if (!MP_ACCESS_TOKEN) return json({ error:'La carga de saldo todavía no está configurada por el administrador.' }, 503);
-  const amount = Math.round(Number(monto) * 100) / 100;
-  if (!Number.isFinite(amount) || amount < 100 || amount > 500000) return json({ error:'Ingresá un importe entre $100 y $500.000.' }, 400);
-  const db = mkDB();
-  let card;
-  try { card = await db.getDocument(DB_ID, T.tarjetas, String(tarjeta_id)); }
-  catch (_) { return json({ error:'No encontramos esa tarjeta.' }, 404); }
-  if (!card || String(card.owner_email || '').toLowerCase() !== u.email.toLowerCase()) return json({ error:'La tarjeta no pertenece a tu cuenta.' }, 403);
-  if (String(card.estado || 'activa').toLowerCase() !== 'activa' || (card.vence_en && new Date(card.vence_en).getTime() < Date.now())) {
-    return json({ error:'Solo podés cargar saldo en una tarjeta activa y vigente.' }, 409);
-  }
-  const externalReference = 'APLI' + rand(18).toUpperCase();
-  const base = APLI_TRAMITE_URL;
-  const returnUrl = base + (base.includes('?') ? '&' : '?') + 'mp_topup=1&external_reference=' + encodeURIComponent(externalReference);
-  const preferenceBody = {
-    items:[{ title:'Carga de saldo - Tarjeta APLI COP', quantity:1, currency_id:'ARS', unit_price:amount }],
-    payer:{ email:u.email },
-    external_reference:externalReference,
-    back_urls:{ success:returnUrl, pending:returnUrl, failure:returnUrl },
-    auto_return:'approved',
-    statement_descriptor:'APLI COP'
-  };
-  const mpResponse = await fetch('https://api.mercadopago.com/checkout/preferences', {
-    method:'POST', headers:{ Authorization:'Bearer ' + MP_ACCESS_TOKEN, 'Content-Type':'application/json' },
-    body:JSON.stringify(preferenceBody)
-  });
-  const preference = await mpResponse.json().catch(()=>({}));
-  if (!mpResponse.ok || !preference.init_point) {
-    console.error('Mercado Pago preference error:', preference.message || preference.error || mpResponse.status);
-    return json({ error:'Mercado Pago no pudo iniciar el pago. Revisá la configuración del comercio.' }, 502);
-  }
-  try {
-    await db.createDocument(DB_ID, T.pagos_tarjetas, ID.unique(), {
-      owner_email:u.email, tarjeta_id:String(card.$id || tarjeta_id), monto:amount, moneda:'ARS',
-      external_reference:externalReference, preference_id:String(preference.id || ''),
-      payment_id:'', estado:'pendiente', creado_en:new Date().toISOString()
-    });
-  } catch (e) {
-    console.error('No se pudo guardar la carga pendiente:', e?.message || e);
-    return json({ error:'No se pudo registrar el pago. No se inició el cobro; intentá nuevamente.' }, 500);
-  }
-  return json({ checkout_url:preference.init_point, external_reference:externalReference });
-}
-
-async function mpConfirmarCarga({ token='', external_reference='', payment_id='' }) {
-  const u = await checkToken(token);
-  if (!u) return json({ error:'No autorizado.' }, 401);
-  if (!MP_ACCESS_TOKEN) return json({ error:'La carga de saldo no está configurada.' }, 503);
-  const ref=String(external_reference || '').trim(), paymentId=String(payment_id || '').trim();
-  if (!ref || !paymentId) return json({ error:'Faltan datos para verificar el pago.' }, 400);
-  const db=mkDB();
-  const pendingRows=await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.equal('owner_email',u.email),Query.equal('external_reference',ref),Query.limit(1)]);
-  const pending=pendingRows.documents?.[0];
-  if (!pending || String(pending.owner_email || '').toLowerCase() !== u.email.toLowerCase()) return json({ error:'No encontramos esa carga pendiente en tu cuenta.' },404);
-  const mpResponse=await fetch('https://api.mercadopago.com/v1/payments/'+encodeURIComponent(paymentId),{headers:{Authorization:'Bearer '+MP_ACCESS_TOKEN}});
-  const payment=await mpResponse.json().catch(()=>({}));
-  if (!mpResponse.ok) return json({ error:'No se pudo consultar el pago en Mercado Pago.' },502);
-  if (String(payment.external_reference || '')!==ref || Number(payment.transaction_amount)!==Number(pending.monto) || String(payment.currency_id || '')!=='ARS') {
-    return json({ error:'Los datos del pago no coinciden con la carga solicitada.' },409);
-  }
-  if (payment.status!=='approved') return json({ estado:payment.status || 'pending',acreditado:false,mensaje:'Mercado Pago todavía no confirmó el pago.' },202);
-  const ledgerId='mp_'+paymentId.replace(/[^a-zA-Z0-9_-]/g,'').slice(0,30);
-  try {
-    const existing=await db.getDocument(DB_ID,T.pagos_tarjetas,ledgerId);
-    if (existing) return json({ acreditado:existing.estado==='acreditado',repetido:true,mensaje:existing.estado==='acreditado'?'Este pago ya fue acreditado.':'El pago está en proceso de acreditación.' });
-  } catch (_) {}
-  await db.createDocument(DB_ID,T.pagos_tarjetas,ledgerId,{
-    owner_email:u.email,tarjeta_id:String(pending.tarjeta_id),monto:Number(pending.monto),moneda:'ARS',
-    external_reference:ref,preference_id:String(pending.preference_id || ''),payment_id:paymentId,
-    estado:'acreditando',creado_en:new Date().toISOString()
-  });
-  const card=await db.getDocument(DB_ID,T.tarjetas,String(pending.tarjeta_id));
-  if (!card || String(card.owner_email || '').toLowerCase()!==u.email.toLowerCase()) return json({ error:'No se pudo localizar la tarjeta para acreditar el pago. Contactá al administrador con el ID del pago.' },409);
-  const updatedCard=await db.updateDocument(DB_ID,T.tarjetas,String(pending.tarjeta_id),{saldo:Number(card.saldo || 0)+Number(pending.monto)});
-  await db.updateDocument(DB_ID,T.pagos_tarjetas,ledgerId,{estado:'acreditado',acreditado_en:new Date().toISOString()});
-  await db.updateDocument(DB_ID,T.pagos_tarjetas,String(pending.$id),{estado:'acreditado',payment_id:paymentId});
-  return json({ acreditado:true,saldo:Number(updatedCard.saldo || 0),monto:Number(pending.monto),mensaje:'¡Pago aprobado! El saldo ya fue acreditado.' });
-}
 
 // ═══════════════════════════════════════════════
 // BILLETERA APLI COP — transferencias bancarias con aprobación manual.
