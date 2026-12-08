@@ -52,6 +52,8 @@ const T = {
   oauth_tokens:      'oauth_tokens',
   tarjetas:          'tarjetas',
   pagos_tarjetas:    'pagos_tarjetas',
+  billeteras:        'billeteras',
+  movimientos_billetera: 'movimientos_billetera',
 };
 
 const enc = new TextEncoder();
@@ -546,56 +548,81 @@ async function tramiteOAuthSession({ access_token='' }) {
 // El saldo solo se acredita desde walletAdminResolver, con sesión admin.
 // pagos_tarjetas usa las columnas ya definidas para registrar cada solicitud.
 // ═══════════════════════════════════════════════
+async function walletGetOrCreate(db,email) {
+  const walletId='wallet_'+(await sha256hex(String(email).toLowerCase())).slice(0,24);
+  try {
+    return await db.getDocument(DB_ID,T.billeteras,walletId);
+  } catch (_) {
+    return await db.createDocument(DB_ID,T.billeteras,walletId,{
+      owner_email:String(email).toLowerCase(),
+      saldo:0,
+      moneda:'ARS',
+      actualizado_en:new Date().toISOString()
+    });
+  }
+}
+
+// Billetera APLI COP: saldo general por usuario. Las tarjetas siguen teniendo
+// su propio saldo independiente; las cargas bancarias ingresan a esta billetera.
 async function walletInfo({ token='' }) {
   const user = await checkToken(token);
   if (!user) return json({ error:'Sesión inválida.' }, 401);
+  const db=mkDB();
+  const wallet=await walletGetOrCreate(db,user.email);
   return json({
     bank:{ nombre:BANK_NAME, alias:BANK_ALIAS, cbu:BANK_CBU, titular:BANK_HOLDER, cuit:BANK_CUIT },
-    configurado:!!(BANK_ALIAS || BANK_CBU)
+    configurado:!!(BANK_ALIAS || BANK_CBU),
+    saldo:Number(wallet.saldo||0),
+    moneda:wallet.moneda||'ARS'
   });
 }
 
 async function walletHistorial({ token='' }) {
   const user = await checkToken(token);
   if (!user) return json({ error:'Sesión inválida.' }, 401);
-  const db = mkDB();
-  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
-  const rows = (result.documents || []).filter(row=>String(row.owner_email||'').toLowerCase()===user.email.toLowerCase()).map(row=>({...row,id:row.$id}));
+  const db=mkDB();
+  const [payments,movements]=await Promise.all([
+    db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]),
+    db.listDocuments(DB_ID,T.movimientos_billetera,[Query.limit(500)])
+  ]);
+  const email=user.email.toLowerCase();
+  const rows=[];
+  for(const p of (payments.documents||[])) {
+    if(String(p.owner_email||'').toLowerCase()!==email || p.estado==='acreditado') continue;
+    rows.push({
+      id:p.$id, tipo:'carga', monto:Number(p.monto||0), moneda:p.moneda||'ARS',
+      estado:p.estado||'pendiente', descripcion:'Solicitud de carga por transferencia',
+      referencia:p.payment_id||p.external_reference||'', creado_en:p.creado_en||''
+    });
+  }
+  for(const m of (movements.documents||[])) {
+    if(String(m.owner_email||'').toLowerCase()!==email) continue;
+    rows.push({...m,id:m.$id});
+  }
   rows.sort((a,b)=>String(b.creado_en||'').localeCompare(String(a.creado_en||'')));
   return json({ data:rows });
 }
 
-async function walletSolicitarCarga({ token='', tarjeta_id='', monto=0, referencia='' }) {
+async function walletSolicitarCarga({ token='', monto=0, referencia='' }) {
   const user = await checkToken(token);
   if (!user) return json({ error:'Sesión inválida.' }, 401);
-  const amount = Math.round(Number(monto)*100)/100;
-  if (!Number.isFinite(amount) || amount < 100 || amount > 500000) {
-    return json({ error:'Ingresá un importe entre $100 y $500.000.' }, 400);
+  const amount=Math.round(Number(monto)*100)/100;
+  if(!Number.isFinite(amount)||amount<100||amount>500000) {
+    return json({ error:'Ingresá un importe entre $100 y $500.000.' },400);
   }
-  const transferRef = String(referencia||'').trim().slice(0,180);
-  if (transferRef.length < 4) return json({ error:'Ingresá el número o referencia de la transferencia.' }, 400);
-  const cardId = String(tarjeta_id||'').trim();
-  if (!cardId) return json({ error:'Seleccioná la tarjeta que recibirá el saldo.' }, 400);
-  const db = mkDB();
-  let card;
-  try { card = await db.getDocument(DB_ID,T.tarjetas,cardId); }
-  catch (_) { return json({ error:'No encontramos esa tarjeta.' },404); }
-  if (!card || String(card.owner_email||'').toLowerCase()!==user.email.toLowerCase()) {
-    return json({ error:'La tarjeta no pertenece a tu cuenta.' },403);
-  }
-  if (String(card.estado||'activa').toLowerCase()!=='activa' || (card.vence_en && new Date(card.vence_en).getTime()<Date.now())) {
-    return json({ error:'Solo podés cargar saldo en una tarjeta activa y vigente.' },409);
-  }
-  const previous = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
-  const duplicate = (previous.documents||[]).some(row=>
+  const transferRef=String(referencia||'').trim().slice(0,180);
+  if(transferRef.length<4) return json({ error:'Ingresá el número o referencia de la transferencia.' },400);
+  const db=mkDB();
+  const all=await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
+  const duplicate=(all.documents||[]).some(row=>
     String(row.owner_email||'').toLowerCase()===user.email.toLowerCase() &&
     String(row.payment_id||'').trim()===transferRef
   );
-  if (duplicate) return json({ error:'Ya existe una solicitud con esa referencia de transferencia.' },409);
-  const externalReference = 'APLI-TR-' + rand(12).toUpperCase();
-  const created = await db.createDocument(DB_ID,T.pagos_tarjetas,ID.unique(),{
+  if(duplicate) return json({ error:'Ya existe una solicitud con esa referencia de transferencia.' },409);
+  const externalReference='APLI-WALLET-'+rand(12).toUpperCase();
+  const created=await db.createDocument(DB_ID,T.pagos_tarjetas,ID.unique(),{
     owner_email:user.email,
-    tarjeta_id:cardId,
+    tarjeta_id:'wallet',
     monto:amount,
     moneda:'ARS',
     external_reference:externalReference,
@@ -608,60 +635,90 @@ async function walletSolicitarCarga({ token='', tarjeta_id='', monto=0, referenc
     ok:true,
     id:created.$id,
     estado:'pendiente',
-    mensaje:'Solicitud enviada. El saldo se acreditará cuando el administrador confirme la transferencia.'
+    mensaje:'Solicitud enviada. El saldo se acreditará en tu billetera cuando el administrador confirme la transferencia.'
   });
 }
 
 async function walletAdminListar({ token='' }) {
-  const admin = await requireAdmin(token);
-  if (!admin) return json({ error:'Acceso de administrador requerido.' },403);
-  const db = mkDB();
-  const result = await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
-  const rows = (result.documents||[]).filter(row=>row.estado==='pendiente').map(row=>({...row,id:row.$id}));
+  const admin=await requireAdmin(token);
+  if(!admin) return json({ error:'Acceso de administrador requerido.' },403);
+  const db=mkDB();
+  const result=await db.listDocuments(DB_ID,T.pagos_tarjetas,[Query.limit(500)]);
+  const rows=(result.documents||[])
+    .filter(row=>row.estado==='pendiente')
+    .map(row=>({...row,id:row.$id}));
   rows.sort((a,b)=>String(a.creado_en||'').localeCompare(String(b.creado_en||'')));
   return json({ data:rows });
 }
 
 async function walletAdminResolver({ token='', solicitud_id='', decision='' }) {
-  const admin = await requireAdmin(token);
-  if (!admin) return json({ error:'Acceso de administrador requerido.' },403);
-  const id = String(solicitud_id||'').trim();
-  if (!id || !['aprobar','rechazar'].includes(String(decision))) {
+  const admin=await requireAdmin(token);
+  if(!admin) return json({ error:'Acceso de administrador requerido.' },403);
+  const id=String(solicitud_id||'').trim();
+  if(!id || !['aprobar','rechazar'].includes(String(decision))) {
     return json({ error:'Solicitud o decisión inválida.' },400);
   }
-  const db = mkDB();
+  const db=mkDB();
   let payment;
-  try { payment = await db.getDocument(DB_ID,T.pagos_tarjetas,id); }
+  try { payment=await db.getDocument(DB_ID,T.pagos_tarjetas,id); }
   catch (_) { return json({ error:'No encontramos la solicitud.' },404); }
-  if (!payment || payment.estado!=='pendiente') {
+  if(!payment || payment.estado!=='pendiente') {
     return json({ error:'La solicitud ya fue procesada o no está pendiente.' },409);
   }
-  if (decision==='rechazar') {
+
+  if(decision==='rechazar') {
     await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'rechazado'});
+    const movementId='mov_'+(await sha256hex(id)).slice(0,24);
+    try {
+      await db.createDocument(DB_ID,T.movimientos_billetera,movementId,{
+        owner_email:payment.owner_email, tipo:'carga', monto:Number(payment.monto||0),
+        moneda:payment.moneda||'ARS', estado:'rechazado',
+        descripcion:'Solicitud de carga rechazada',
+        referencia:String(payment.payment_id||payment.external_reference||''),
+        creado_en:new Date().toISOString(), admin_email:admin.email
+      });
+    } catch (_) {}
     return json({ ok:true, estado:'rechazado', mensaje:'Solicitud rechazada.' });
   }
-  // Bloqueo lógico previo para evitar acreditar dos veces la misma solicitud.
+
+  // Un ID determinístico en movimientos evita volver a acreditar una solicitud
+  // si el administrador pulsa dos veces o repite la operación.
+  const movementId='mov_'+(await sha256hex(id)).slice(0,24);
+  let movement;
+  try {
+    movement=await db.getDocument(DB_ID,T.movimientos_billetera,movementId);
+    if(movement.estado==='acreditado') {
+      await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'acreditado',acreditado_en:movement.acreditado_en||new Date().toISOString()});
+      return json({ ok:true, estado:'acreditado', repetido:true, mensaje:'Esta solicitud ya fue acreditada.' });
+    }
+    return json({ error:'La solicitud ya está en proceso de acreditación. Revisá el saldo antes de repetir.' },409);
+  } catch (_) {}
+
   await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'acreditando'});
   try {
-    const card = await db.getDocument(DB_ID,T.tarjetas,String(payment.tarjeta_id));
-    if (!card || String(card.owner_email||'').toLowerCase()!==String(payment.owner_email||'').toLowerCase()) {
-      throw new Error('La tarjeta no pertenece al usuario de la solicitud.');
-    }
-    const amount = Number(payment.monto);
-    if (!Number.isFinite(amount) || amount<=0) throw new Error('Importe de solicitud inválido.');
-    const updated = await db.updateDocument(DB_ID,T.tarjetas,String(payment.tarjeta_id),{
-      saldo:Math.round((Number(card.saldo||0)+amount)*100)/100
+    const wallet=await walletGetOrCreate(db,payment.owner_email);
+    const amount=Number(payment.monto);
+    if(!Number.isFinite(amount)||amount<=0) throw new Error('Importe inválido.');
+    const now=new Date().toISOString();
+    await db.createDocument(DB_ID,T.movimientos_billetera,movementId,{
+      owner_email:payment.owner_email, tipo:'carga', monto:amount,
+      moneda:payment.moneda||'ARS', estado:'acreditando',
+      descripcion:'Carga de saldo por transferencia bancaria',
+      referencia:String(payment.payment_id||payment.external_reference||''),
+      creado_en:now, admin_email:admin.email
     });
-    await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{
-      estado:'acreditado',
-      acreditado_en:new Date().toISOString()
+    const updated=await db.updateDocument(DB_ID,T.billeteras,wallet.$id||wallet.$rowId||('wallet_'+(await sha256hex(String(payment.owner_email).toLowerCase())).slice(0,24)),{
+      saldo:Math.round((Number(wallet.saldo||0)+amount)*100)/100,
+      actualizado_en:now
     });
-    return json({ ok:true, estado:'acreditado', saldo:Number(updated.saldo||0), mensaje:'Transferencia aprobada y saldo acreditado.' });
-  } catch (error) {
-    // No marcar como aprobada si falló la actualización del saldo.
-    await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'pendiente'});
-    console.error('Error acreditando carga manual:',error?.message||error);
-    return json({ error:'No se pudo acreditar el saldo. La solicitud volvió a pendiente para revisión.' },500);
+    await db.updateDocument(DB_ID,T.movimientos_billetera,movementId,{estado:'acreditado',acreditado_en:now});
+    await db.updateDocument(DB_ID,T.pagos_tarjetas,id,{estado:'acreditado',acreditado_en:now});
+    return json({ ok:true, estado:'acreditado', saldo:Number(updated.saldo||0), mensaje:'Transferencia aprobada y saldo acreditado en la billetera.' });
+  } catch(error) {
+    console.error('Error acreditando billetera:',error?.message||error);
+    // Si ya existe un movimiento en estado acreditando, no se reintenta
+    // automáticamente para evitar una doble acreditación.
+    return json({ error:'No se pudo completar la acreditación. Revisá la billetera y el movimiento antes de volver a aprobar.' },500);
   }
 }
 
