@@ -1122,7 +1122,7 @@ async function cargarBilletera() {
         (bank.alias?'<b>Alias:</b> '+escapeHtml(bank.alias)+'<br>':'')+
         (bank.cbu?'<b>CBU:</b> '+escapeHtml(bank.cbu):'');
     }
-    const rows=Array.isArray(historyRes.data?.data)?historyRes.data.data:[];
+    const rows=Array.isArray(historyRes.data)?historyRes.data:[];
     if(historyRes.error) throw new Error(historyRes.error.message||'No se pudo cargar el historial.');
     historyEl.innerHTML=rows.length?rows.map(x=>{
       const estado=String(x.estado||'pendiente');
@@ -1173,7 +1173,7 @@ async function cargarSolicitudesWalletAdmin() {
   try {
     const r=await apliCall({action:'wallet_admin_listar',token:APLI_TRAMITE_TOKEN});
     if(r.error || !r.data || r.data.error) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudieron cargar las solicitudes.');
-    const rows=Array.isArray(r.data.data)?r.data.data:[];
+    const rows=Array.isArray(r.data)?r.data:[];
     if(!rows.length) { list.innerHTML='<div class="empty-state">No hay cargas pendientes.</div>'; return; }
     list.innerHTML=rows.map(x=>'<article class="wallet-request">'+
       '<strong>$'+Number(x.monto||0).toLocaleString('es-AR')+' '+escapeHtml(x.moneda||'ARS')+'</strong>'+
