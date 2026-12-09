@@ -485,12 +485,20 @@
       </section>
       <section class="carga-saldo-panel">
         <h3>＋ Solicitar carga de saldo</h3>
-        <p>Transferí desde tu banco y enviá la referencia de la operación. El administrador revisará la transferencia y acreditará el saldo en tu billetera APLI COP.</p>
-        <div id="wallet-bank-details" class="wallet-bank-details">Cargando datos bancarios...</div>
+        <p>Elegí cómo realizaste el pago, transferí el importe y enviá el número de operación. El administrador verificará el pago antes de acreditar el saldo.</p>
+        <label for="carga-metodo">Medio de pago</label>
+        <select id="carga-metodo" required>
+          <option value="">Seleccioná un medio de pago</option>
+          <option value="Mercado Pago">Mercado Pago</option>
+          <option value="Santander">Santander</option>
+          <option value="MODO">MODO</option>
+          <option value="Galicia">Galicia</option>
+        </select>
+        <div id="wallet-bank-details" class="wallet-bank-details">Los datos para transferir se mostrarán aquí si están configurados.</div>
         <label for="carga-monto">Importe en pesos argentinos</label>
         <input id="carga-monto" type="number" min="100" max="500000" step="1" placeholder="Ej.: 1000">
-        <label for="carga-referencia">Número o referencia de transferencia</label>
-        <input id="carga-referencia" type="text" maxlength="180" placeholder="ID o referencia que figura en tu banco">
+        <label for="carga-referencia">Número de operación o referencia del pago</label>
+        <input id="carga-referencia" type="text" maxlength="180" placeholder="Ingresá el ID o número de operación">
         <button class="btn-continuar" id="carga-saldo-btn" type="button" style="width:100%;justify-content:center;margin-top:12px;" onclick="iniciarCargaSaldo()">Enviar solicitud</button>
         <p class="carga-saldo-status" id="carga-saldo-status" role="status"></p>
         <small>La solicitud queda pendiente. El saldo no se acredita hasta que el administrador verifique la transferencia.</small>
@@ -1138,17 +1146,21 @@ async function cargarBilletera() {
 
 async function iniciarCargaSaldo() {
   const monto=Number(document.getElementById('carga-monto').value);
+  const metodo=document.getElementById('carga-metodo').value;
   const referencia=document.getElementById('carga-referencia').value.trim();
   const status=document.getElementById('carga-saldo-status');
   const boton=document.getElementById('carga-saldo-btn');
   status.textContent='';
+  if(!metodo) { status.textContent='Seleccioná un medio de pago.'; return; }
   if(!Number.isFinite(monto)||monto<100||monto>500000) { status.textContent='Ingresá un importe entre $100 y $500.000.'; return; }
-  if(referencia.length<4) { status.textContent='Ingresá el número o referencia de la transferencia.'; return; }
+  if(referencia.length<4) { status.textContent='Ingresá el número o referencia de la operación.'; return; }
   boton.disabled=true; boton.textContent='Enviando solicitud...';
   try {
-    const r=await apliCall({action:'wallet_solicitar_carga',token:APLI_TRAMITE_TOKEN,monto,referencia});
+    const referenciaCompleta='Medio: '+metodo+' | Operación: '+referencia;
+    const r=await apliCall({action:'wallet_solicitar_carga',token:APLI_TRAMITE_TOKEN,monto,referencia:referenciaCompleta});
     if(r.error || !r.data || !r.data.ok) throw new Error((r.data&&r.data.error)||(r.error&&r.error.message)||'No se pudo enviar la solicitud.');
     status.textContent=r.data.mensaje||'Solicitud enviada. Queda pendiente de revisión.';
+    document.getElementById('carga-metodo').value='';
     document.getElementById('carga-monto').value='';
     document.getElementById('carga-referencia').value='';
     await cargarBilletera();
@@ -1172,7 +1184,7 @@ async function cargarSolicitudesWalletAdmin() {
       '<strong>$'+Number(x.monto||0).toLocaleString('es-AR')+' '+escapeHtml(x.moneda||'ARS')+'</strong>'+
       '<br>Usuario: '+escapeHtml(x.owner_email||'')+
       '<br>Destino: Billetera APLI COP'+
-      '<br>Referencia bancaria: <b>'+escapeHtml(x.payment_id||'Sin referencia')+'</b>'+
+      '<br>Medio y referencia: <b>'+escapeHtml(x.payment_id||'Sin referencia')+'</b>'+
       '<br>Solicitud: '+escapeHtml(formatearFecha(x.creado_en))+
       '<div class="wallet-admin-actions">'+
       '<button class="wallet-approve" onclick="resolverCargaWallet(\''+escapeHtml(x.id)+'\',\'aprobar\')">Aprobar y acreditar</button>'+
