@@ -790,6 +790,68 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   const db = mkDB();
   const safeFilters = Array.isArray(filters) ? filters : [];
 
+  // Los mensajes pertenecen al trámite, no tienen una columna "email".
+  // Autorizar siempre mediante email_usuario del trámite relacionado.
+  if (table === 'tramite_mensajes') {
+    const admin = await requireAdmin(token);
+    const tramiteFilter = safeFilters.find(f => f && f.field === 'tramite_id' && f.op === 'equal');
+    const tramiteId = String(id || data?.tramite_id || tramiteFilter?.value || '');
+    if (!tramiteId) return json({data:null,error:'Falta el trámite del chat.'},400);
+
+    let tramite;
+    try {
+      tramite = await db.getDocument(DB_ID, 'tramites', tramiteId);
+    } catch (_) {
+      return json({data:null,error:'Trámite no encontrado.'},404);
+    }
+    const ownerEmail = String(tramite.email_usuario || '').toLowerCase();
+    const actorEmail = String((admin && admin.email) || u.email || '').toLowerCase();
+    if (!admin && ownerEmail !== actorEmail) {
+      return json({data:null,error:'No tenés permiso para acceder a este chat.'},403);
+    }
+
+    if (op === 'select') {
+      const docs = await listAllDocuments(db, 'tramite_mensajes', [
+        Query.equal('tramite_id', tramiteId),
+        Query.limit(Math.max(1,Math.min(500,Number(limit)||200)))
+      ], Math.max(1,Math.min(500,Number(limit)||200)));
+      const rows = docs.map(d => ({...d,id:d.$id}));
+      if (orderBy) rows.sort((a,b) => {
+        const x=a[orderBy]??'', y=b[orderBy]??'', c=x<y?-1:x>y?1:0;
+        return descending ? -c : c;
+      });
+      return json({data:rows,total:rows.length});
+    }
+
+    if (op === 'insert') {
+      const mensaje = String(data?.mensaje || '').trim();
+      if (!mensaje) return json({data:null,error:'El mensaje está vacío.'},400);
+      const row = {
+        tramite_id: tramiteId,
+        email_remitente: actorEmail,
+        mensaje,
+        leido: false
+      };
+      const created = await db.createDocument(DB_ID,'tramite_mensajes',ID.unique(),row);
+      return json({data:{...created,id:created.$id},total:1});
+    }
+
+    if (op === 'update') {
+      if (typeof data?.leido !== 'boolean') {
+        return json({data:null,error:'Actualización no permitida en el chat.'},400);
+      }
+      const docs = await listAllDocuments(db,'tramite_mensajes',[
+        Query.equal('tramite_id',tramiteId),Query.limit(500)
+      ],500);
+      const changed = [];
+      for (const doc of docs) {
+        changed.push(await db.updateDocument(DB_ID,'tramite_mensajes',doc.$id,{leido:data.leido}));
+      }
+      return json({data:changed.map(d=>({...d,id:d.$id})),total:changed.length});
+    }
+    return json({data:null,error:'Operación no permitida para mensajes.'},403);
+  }
+
   if (isCardsTable) {
     if (op === 'update') {
       const admin = await requireAdmin(token);
