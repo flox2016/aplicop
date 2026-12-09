@@ -1630,11 +1630,18 @@ function addContact(){
   if(email===CU.email){err.textContent='❌ No podés agregarte';err.style.display='block';return;}
   if(_blk.d[email]&&_contacts.find(function(c){return c.email===email;})){delete _blk.d[email];blkSave();input.value='';renderContacts();toast('✅','Contacto agregado');return;}
   if(_contacts.find(function(c){return c.email===email;})){err.textContent='⚠️ Ya está en tu lista';err.style.display='block';return;}
-  authCall({action:'nombre_de',token:_sess.token,email:email}).then(function(r){
+  // Buscar el contacto en la colección real "usuarios" mediante la acción segura "nombres".
+  // El backend devuelve {ok:true, usuarios:[{email,nombre}]}.
+  authCall({action:'nombres',token:_sess.token,emails:[email]}).then(function(r){
       if(r.status===0){err.textContent='❌ Error de conexión';err.style.display='block';return;}
-      if(!r.data||!r.data.ok){err.textContent='❌ Gmail no registrado en APLI COP';err.style.display='block';return;}
-      var name=(r.data.nombre||email.split('@')[0]).trim();
+      var users=(r.data&&r.data.usuarios)||[];
+      var found=users.find(function(u){return String(u.email||'').trim().toLowerCase()===email;});
+      if(!r.data||!r.data.ok||!found){err.textContent='❌ Gmail no registrado en APLI COP';err.style.display='block';return;}
+      var name=(found.nombre||email.split('@')[0]).trim();
       reqSendContact(email,name,input,err);
+    }).catch(function(e){
+      err.textContent='❌ No se pudo comprobar el usuario: '+(e&&e.message||'Error desconocido');
+      err.style.display='block';
     });
 }
 
