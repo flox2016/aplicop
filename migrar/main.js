@@ -940,19 +940,21 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
     return json({ data:null, error:'Los pedidos son de solo lectura desde Reclamar.' }, 403);
   }
   const isTramitesTable = table === 'tramites';
+  const adminSession = isTramitesTable ? await requireAdmin(token) : null;
   const queries = isUsersTable
     ? [Query.equal('email', u.email), Query.limit(1)]
     : (isPedidosTable || isCardsTable
       ? [Query.equal('owner_email', u.email), ...buildQueries(safeFilters)]
       : (isTramitesTable
-        ? [Query.equal('email_usuario', u.email), ...buildQueries(safeFilters)]
+        ? [...(adminSession ? [] : [Query.equal('email_usuario', u.email)]), ...buildQueries(safeFilters)]
         : buildQueries(safeFilters)));
   const docs = await listAllDocuments(db, collection, queries, 200);
   const own = docs.filter(d => {
     const owner = isUsersTable
       ? String(d.email || '').toLowerCase()
       : String(d.owner_email || d.email_usuario || d.email || d.usuario || '').toLowerCase();
-    return owner === u.email && (isUsersTable || matchesFilters(d, safeFilters));
+    return (isTramitesTable && adminSession ? true : owner === u.email) &&
+      (isUsersTable || matchesFilters(d, safeFilters));
   });
   if (op === 'select') {
     const rows = isUsersTable
