@@ -877,14 +877,19 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   if (isPedidosTable && op !== 'select') {
     return json({ data:null, error:'Los pedidos son de solo lectura desde Reclamar.' }, 403);
   }
+  const isTramitesTable = table === 'tramites';
   const queries = isUsersTable
     ? [Query.equal('email', u.email), Query.limit(1)]
-    : (isPedidosTable ? [Query.equal('owner_email', u.email), ...buildQueries(safeFilters)] : buildQueries(safeFilters));
+    : (isPedidosTable || isCardsTable
+      ? [Query.equal('owner_email', u.email), ...buildQueries(safeFilters)]
+      : (isTramitesTable
+        ? [Query.equal('email_usuario', u.email), ...buildQueries(safeFilters)]
+        : buildQueries(safeFilters)));
   const docs = await listAllDocuments(db, collection, queries, 200);
   const own = docs.filter(d => {
     const owner = isUsersTable
       ? String(d.email || '').toLowerCase()
-      : String(d.owner_email || d.email || d.usuario || '').toLowerCase();
+      : String(d.owner_email || d.email_usuario || d.email || d.usuario || '').toLowerCase();
     return owner === u.email && (isUsersTable || matchesFilters(d, safeFilters));
   });
   if (op === 'select') {
@@ -895,8 +900,14 @@ async function tramiteData({ token='', op='select', table='tramites', data={}, f
   }
   if (op === 'insert') {
     const row = { ...(data || {}) };
-    if (collection === 'tramites') row.owner_email = u.email;
-    else row.email = u.email;
+    if (collection === 'tramites') {
+      // La tabla tramites usa email_usuario como columna obligatoria de propietario.
+      // No agregar owner_email: no forma parte del esquema de esta tabla.
+      row.email_usuario = u.email;
+      delete row.owner_email;
+    } else {
+      row.email = u.email;
+    }
     const created = await db.createDocument(DB_ID, collection, ID.unique(), row);
     return json({ data:{ ...created, id:created.$id } });
   }
