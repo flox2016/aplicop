@@ -4383,7 +4383,13 @@ function callToggleCam(){
 }
 
 function callHangup(notify){
-  if(notify !== false && _call && _call.peer) callSendTo(_call.peer, {t:'end'});
+  // Cerrar siempre la llamada local, incluso si el canal de señalización
+  // no está disponible (el adaptador Appwrite no implementa channel.send).
+  var peer = _call && _call.peer;
+  if(notify !== false && peer){
+    try { callSendTo(peer, {t:'end'}); }
+    catch(e){ console.warn('[APLI COP] No se pudo avisar el fin de llamada:',e); }
+  }
   callCleanup();
 }
 function callCleanup(){
