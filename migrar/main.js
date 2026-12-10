@@ -217,7 +217,8 @@ async function handleRequest({ req }) {
   }
 };
 
-// ═══════════════════════════════════════════════// Señalización de llamadas WebRTC mediante Appwrite, sin Realtime de Supabase.
+// ═══════════════════════════════════════════════
+// Señalización de llamadas WebRTC mediante Appwrite, sin Realtime de Supabase.
 const callSignalLocks = new Map();
 function withCallSignalLock(email, work) {
   const key=String(email||'').toLowerCase();
