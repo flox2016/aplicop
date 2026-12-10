@@ -165,6 +165,9 @@ async function handleRequest({ req }) {
       case 'admin_chat_add': return await adminChatAdd(body);
       case 'user_data': return await userData(body);
       case 'user_chat_add': return await userChatAdd(body);
+      case 'call_signal_send': return await callSignalSend(body);
+      case 'call_signal_poll': return await callSignalPoll(body);
+      case 'call_signal_ack': return await callSignalAck(body);
 
       // ───── trámites ─────
       case 'tramite_auth': return await tramiteAuth(body);
@@ -214,7 +217,85 @@ async function handleRequest({ req }) {
   }
 };
 
-// ═══════════════════════════════════════════════// ═══════════════════════════════════════════════
+// ═══════════════════════════════════════════════// Señalización de llamadas WebRTC mediante Appwrite, sin Realtime de Supabase.
+const callSignalLocks = new Map();
+function withCallSignalLock(email, work) {
+  const key=String(email||'').toLowerCase();
+  const prev=callSignalLocks.get(key)||Promise.resolve();
+  const current=prev.then(work,work);
+  callSignalLocks.set(key,current.then(()=>undefined,()=>undefined));
+  return current;
+}
+function callInboxKey(email) { return '__call__|' + String(email||'').toLowerCase(); }
+async function callSignalSend({token='',to='',signal={}}) {
+  const user=await checkToken(token);
+  if(!user) return json({ok:false,error:'Sesión inválida.'},401);
+  to=String(to||'').trim().toLowerCase();
+  if(!to || to===user.email.toLowerCase() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ok:false,error:'Destinatario inválido.'},400);
+  if(!signal || typeof signal!=='object' || Array.isArray(signal)) return json({ok:false,error:'Señal inválida.'},400);
+  const type=String(signal.t||'');
+  if(!['invite','accept','reject','end'].includes(type)) return json({ok:false,error:'Tipo de señal no permitido.'},400);
+  const clean={t:type};
+  if(type==='invite') {
+    clean.video=!!signal.video;
+    clean.sdp=String(signal.sdp||'');
+    if(!clean.sdp || clean.sdp.length>100000) return json({ok:false,error:'Oferta de llamada inválida.'},400);
+  } else if(type==='accept') {
+    clean.sdp=String(signal.sdp||'');
+    if(!clean.sdp || clean.sdp.length>100000) return json({ok:false,error:'Respuesta de llamada inválida.'},400);
+  } else if(type==='reject') {
+    clean.reason=['busy','nomedia'].includes(String(signal.reason||''))?String(signal.reason):'';
+  }
+  const db=mkDB(), inboxKey=callInboxKey(to), now=new Date().toISOString();
+  const event={id:rand(16),from:user.email,fromName:String(user.nombre||user.email).slice(0,80),to,created_at:now,...clean};
+  return await withCallSignalLock(to,async()=>{
+    const found=await db.listDocuments(DB_ID,T.conversaciones_chat,[Query.equal('llave',inboxKey),Query.limit(1)]);
+    const existing=found.documents?.[0]||null;
+    let messages=existing?.mensajes||[];
+    if(typeof messages==='string'){try{messages=JSON.parse(messages||'[]');}catch(_){messages=[];}}
+    if(!Array.isArray(messages)) messages=[];
+    messages=messages.filter(x=>x&&x.created_at&&Date.now()-new Date(x.created_at).getTime()<120000);
+    messages.push(event);
+    const row={mensajes:JSON.stringify(messages.slice(-100)),participantes:JSON.stringify([to]),actualizado_en:now};
+    if(existing) await db.updateDocument(DB_ID,T.conversaciones_chat,existing.$id,row);
+    else await db.createDocument(DB_ID,T.conversaciones_chat,ID.unique(),{llave:inboxKey,...row});
+    return json({ok:true,id:event.id});
+  });
+}
+async function callSignalPoll({token=''}) {
+  const user=await checkToken(token);
+  if(!user) return json({ok:false,error:'Sesión inválida.'},401);
+  const db=mkDB(), inboxKey=callInboxKey(user.email);
+  const found=await db.listDocuments(DB_ID,T.conversaciones_chat,[Query.equal('llave',inboxKey),Query.limit(1)]);
+  const row=found.documents?.[0];
+  if(!row) return json({ok:true,signals:[]});
+  let messages=row.mensajes||[];
+  if(typeof messages==='string'){try{messages=JSON.parse(messages||'[]');}catch(_){messages=[];}}
+  if(!Array.isArray(messages)) messages=[];
+  const now=Date.now();
+  const signals=messages.filter(x=>x&&String(x.to||'').toLowerCase()===user.email.toLowerCase()&&x.created_at&&now-new Date(x.created_at).getTime()<120000).slice(0,50);
+  return json({ok:true,signals});
+}
+async function callSignalAck({token='',ids=[]}) {
+  const user=await checkToken(token);
+  if(!user) return json({ok:false,error:'Sesión inválida.'},401);
+  const wanted=new Set((Array.isArray(ids)?ids:[]).map(x=>String(x)).filter(Boolean).slice(0,100));
+  if(!wanted.size) return json({ok:true});
+  const db=mkDB(), inboxKey=callInboxKey(user.email);
+  return await withCallSignalLock(user.email,async()=>{
+    const found=await db.listDocuments(DB_ID,T.conversaciones_chat,[Query.equal('llave',inboxKey),Query.limit(1)]);
+    const row=found.documents?.[0];
+    if(!row) return json({ok:true});
+    let messages=row.mensajes||[];
+    if(typeof messages==='string'){try{messages=JSON.parse(messages||'[]');}catch(_){messages=[];}}
+    if(!Array.isArray(messages)) messages=[];
+    const remaining=messages.filter(x=>!(x&&String(x.to||'').toLowerCase()===user.email.toLowerCase()&&wanted.has(String(x.id||''))));
+    if(remaining.length!==messages.length) await db.updateDocument(DB_ID,T.conversaciones_chat,row.$id,{mensajes:JSON.stringify(remaining),actualizado_en:new Date().toISOString()});
+    return json({ok:true});
+  });
+}
+
+// ═══════════════════════════════════════════════
 //  ADMINISTRACIÓN Y DATOS DEL PANEL
 //  admin_login y admin_data son acciones de la función.
 // ═══════════════════════════════════════════════
