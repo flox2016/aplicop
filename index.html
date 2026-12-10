@@ -1834,21 +1834,55 @@ function recCleanup(){
 }
 function recStart(){
   if(!CU||!currentContact) return;
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
-    toast('❌','Tu navegador no permite grabar audio'); return;
+  if(!window.isSecureContext){
+    toast('❌','El micrófono requiere abrir APLI COP mediante HTTPS');
+    return;
   }
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+    toast('❌','Este navegador no permite grabar audio. Probá con Chrome o Edge actualizado');
+    return;
+  }
+  if(_rec) return;
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
-    _recStream=stream; _recChunks=[]; _recElapsed=0;
-    var opts=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?{mimeType:'audio/webm;codecs=opus'}:undefined;
-    _rec=new MediaRecorder(stream,opts);
-    _rec.ondataavailable=function(e){ if(e.data&&e.data.size) _recChunks.push(e.data); };
-    _rec.start(1000);
-    _recStartTs=Date.now();
-    recUI(true);
-    recTick();
-    _recTimer=setInterval(recTick,250);
-  }).catch(function(){
-    toast('❌','Necesitamos permiso para usar el micrófono');
+    try{
+      _recStream=stream; _recChunks=[]; _recElapsed=0;
+      var opts=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?{mimeType:'audio/webm;codecs=opus'}:undefined;
+      _rec=new MediaRecorder(stream,opts);
+      _rec.ondataavailable=function(e){ if(e.data&&e.data.size) _recChunks.push(e.data); };
+      _rec.onerror=function(e){
+        console.error('[APLI COP] Error de grabación:',e);
+        toast('❌','Falló la grabación del audio. Cerrá otras apps que usen el micrófono e intentá otra vez');
+        recDelete();
+      };
+      _rec.start(1000);
+      _recStartTs=Date.now();
+      recUI(true);
+      recTick();
+      _recTimer=setInterval(recTick,250);
+    }catch(e){
+      console.error('[APLI COP] No se pudo iniciar MediaRecorder:',e);
+      stream.getTracks().forEach(function(t){t.stop();});
+      _recStream=null; _rec=null;
+      toast('❌','El navegador no pudo iniciar la grabación ('+(e.name||'Error')+')');
+    }
+  }).catch(function(e){
+    console.error('[APLI COP] getUserMedia rechazado:',e&&e.name,e&&e.message,e);
+    var name=e&&e.name||'';
+    var msg='No se pudo acceder al micrófono';
+    if(name==='NotAllowedError'||name==='PermissionDeniedError'||name==='SecurityError'){
+      msg='El navegador o Windows está bloqueando el micrófono. Revisá el permiso de micrófono para aplicop.com.ar en el candado de la dirección y en la privacidad de Windows';
+    }else if(name==='NotFoundError'||name==='DevicesNotFoundError'){
+      msg='No se detectó ningún micrófono conectado';
+    }else if(name==='NotReadableError'||name==='TrackStartError'){
+      msg='El micrófono está ocupado o no se puede iniciar. Cerrá otras apps que lo estén usando';
+    }else if(name==='OverconstrainedError'){
+      msg='El micrófono no admite la configuración solicitada';
+    }else if(name==='AbortError'){
+      msg='El navegador interrumpió el acceso al micrófono. Volvé a intentarlo';
+    }else{
+      msg+=' ('+(name||'Error desconocido')+'). Revisá la consola del navegador (F12)';
+    }
+    toast('❌',msg);
   });
 }
 function recPause(){
