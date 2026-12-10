@@ -4180,7 +4180,6 @@ function callInboxStart(){
   callPollSignals();
   _callPollIv = setInterval(callPollSignals, 1200);
 }
-var _callPollBusy = false;
 async function callPollSignals(){
   if(!CU || !_sess || !_sess.token || _callPollBusy) return;
   _callPollBusy = true;
