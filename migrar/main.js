@@ -330,7 +330,19 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   }
   if (op === 'select') {
     if (orderBy) rows.sort((a,b)=>{const x=a[orderBy]??'',y=b[orderBy]??'';const c=x<y?-1:x>y?1:0;return descending?-c:c;});
-    return json({ data:rows.map(d=>({...d,id:d.$id})), total:rows.length, count:rows.length });
+    const resultRows = rows.map(d => {
+      const row = { ...d, id:d.$id };
+      if (name === 'pedidos') {
+        for (const field of ['arreglos','imgs']) {
+          if (typeof row[field] === 'string') {
+            try { row[field] = JSON.parse(row[field] || '[]'); } catch (_) { row[field] = []; }
+          }
+          if (!Array.isArray(row[field])) row[field] = [];
+        }
+      }
+      return row;
+    });
+    return json({ data:resultRows, total:rows.length, count:rows.length });
   }
   if (name === 'conversaciones_chat') {
     const key=String(data.llave||'');
@@ -338,11 +350,25 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     if (Array.isArray(data.mensajes)) data.mensajes=JSON.stringify(data.mensajes);
     if (Array.isArray(data.participantes)) data.participantes=JSON.stringify(data.participantes);
   }
-  if (name === 'pedidos') data = { ...(data||{}), owner_email:email };
+  if (name === 'pedidos') {
+    data = { ...(data||{}), owner_email:email };
+    // Appwrite guarda estos campos como String; la interfaz trabaja con arrays.
+    if (Array.isArray(data.arreglos)) data.arreglos = JSON.stringify(data.arreglos);
+    if (Array.isArray(data.imgs)) data.imgs = JSON.stringify(data.imgs);
+  }
   if (name === 'conversaciones') data = { ...(data||{}), usuario:email };
   if (name === 'perfiles') data = { ...(data||{}), email };
   if (name === 'presencia') data = { ...(data||{}), email };
-  if (name === 'solicitudes' && ![data.de,data.para].some(x=>String(x||'').toLowerCase()===email)) return json({data:null,error:'Solicitud no autorizada.'},403);
+  // En insert/upsert la solicitud debe incluir al usuario autenticado. En update/delete
+  // la autorización se comprueba contra la fila existente (rows), no contra data,
+  // porque al responder solo se envían estado y respondido_en.
+  if (name === 'solicitudes' && ['insert','upsert'].includes(op) && ![data.de,data.para].some(x=>String(x||'').toLowerCase()===email)) return json({data:null,error:'Solicitud no autorizada.'},403);
+  if (name === 'solicitudes' && op === 'update') {
+    const estadosPermitidos = new Set(['pendiente','aceptada','rechazada','cancelada']);
+    const estado = String(data?.estado || '');
+    if (!estadosPermitidos.has(estado)) return json({data:null,error:'Estado de solicitud inválido.'},400);
+    data = { estado, respondido_en:String(data?.respondido_en || new Date().toISOString()) };
+  }
   if (name === 'alertas_bot' && String(data.usuario||'').toLowerCase()!==email) return json({data:null,error:'Alerta no autorizada.'},403);
   if (op === 'insert') {
     const rowId = id ? String(id) : ID.unique();
