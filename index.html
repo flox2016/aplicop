@@ -1846,8 +1846,11 @@ function recStart(){
   navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
     try{
       _recStream=stream; _recChunks=[]; _recElapsed=0;
-      var opts=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?{mimeType:'audio/webm;codecs=opus'}:undefined;
-      _rec=new MediaRecorder(stream,opts);
+      var opts;
+      if(typeof MediaRecorder.isTypeSupported==='function' && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')){
+        opts={mimeType:'audio/webm;codecs=opus'};
+      }
+      _rec=opts?new MediaRecorder(stream,opts):new MediaRecorder(stream);
       _rec.ondataavailable=function(e){ if(e.data&&e.data.size) _recChunks.push(e.data); };
       _rec.onerror=function(e){
         console.error('[APLI COP] Error de grabación:',e);
@@ -1863,7 +1866,7 @@ function recStart(){
       console.error('[APLI COP] No se pudo iniciar MediaRecorder:',e);
       stream.getTracks().forEach(function(t){t.stop();});
       _recStream=null; _rec=null;
-      toast('❌','El navegador no pudo iniciar la grabación ('+(e.name||'Error')+')');
+      toast('❌','No se pudo iniciar la grabación: '+(e.name||'Error')+(e.message?' — '+e.message:''));
     }
   }).catch(function(e){
     console.error('[APLI COP] getUserMedia rechazado:',e&&e.name,e&&e.message,e);
