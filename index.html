@@ -4137,6 +4137,9 @@ function rtSubscribe(key){
 }
 function rtSend(key, payload){
   var ch = _rtCh[key]; if(!ch || !CU) return;
+  // En la migración a Appwrite, SB.channel es un adaptador sin envío realtime.
+  // No intentar llamar send() si el canal no implementa ese método.
+  if(typeof ch.send !== 'function') return;
   payload.from = CU.email;
   ch.send({type:'broadcast', event:'live', payload:payload});
 }
