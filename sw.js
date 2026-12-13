@@ -14,6 +14,42 @@ self.addEventListener('activate', function (e) {
   );
 });
 
+self.addEventListener('push', function (event) {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; }
+  catch (_) { data = { body: event.data ? event.data.text() : 'Tenés una novedad.' }; }
+  const title = String(data.title || 'APLI COP');
+  const options = {
+    body: String(data.body || 'Tenés una novedad.'),
+    icon: './icon-192.png',
+    badge: './icon-192.png',
+    tag: String(data.tag || 'aplicop'),
+    renotify: true,
+    requireInteraction: data.kind === 'call',
+    data: { url: String(data.url || './'), kind: String(data.kind || 'general') }
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  const raw = event.notification.data && event.notification.data.url || './';
+  let target = self.location.origin + '/';
+  try {
+    const parsed = new URL(raw, self.location.origin);
+    if (parsed.origin === self.location.origin) target = parsed.href;
+  } catch (_) {}
+  event.waitUntil(clients.matchAll({ type:'window', includeUncontrolled:true }).then(function (list) {
+    for (const client of list) {
+      if ('focus' in client) {
+        if ('navigate' in client && client.url !== target) client.navigate(target);
+        return client.focus();
+      }
+    }
+    return clients.openWindow(target);
+  }));
+});
+
 self.addEventListener('fetch', function (e) {
   const req = e.request;
   if (req.method !== 'GET') return;
