@@ -414,6 +414,14 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     if (orderBy) rows.sort((a,b)=>{const x=a[orderBy]??'',y=b[orderBy]??'';const c=x<y?-1:x>y?1:0;return descending?-c:c;});
     const resultRows = rows.map(d => {
       const row = { ...d, id:d.$id };
+      if (name === 'grupos') {
+        for (const field of ['miembros','escritores']) {
+          if (typeof row[field] === 'string') {
+            try { row[field] = JSON.parse(row[field] || '[]'); } catch (_) { row[field] = []; }
+          }
+          if (!Array.isArray(row[field])) row[field] = [];
+        }
+      }
       if (name === 'pedidos') {
         for (const field of ['arreglos','imgs']) {
           if (typeof row[field] === 'string') {
@@ -441,6 +449,28 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   if (name === 'conversaciones') data = { ...(data||{}), usuario:email };
   if (name === 'perfiles') data = { ...(data||{}), email };
   if (name === 'presencia') data = { ...(data||{}), email };
+  if (name === 'grupos') {
+    const listValue = value => {
+      if (Array.isArray(value)) return value;
+      if (typeof value === 'string') {
+        try { const parsed=JSON.parse(value); return Array.isArray(parsed)?parsed:[]; } catch (_) { return []; }
+      }
+      return [];
+    };
+    if (op === 'insert' || op === 'upsert') {
+      data = { ...(data||{}), creador:email };
+      const members = listValue(data.miembros).map(x=>String(x||'').toLowerCase()).filter(Boolean);
+      if (!members.includes(email)) members.unshift(email);
+      data.miembros = JSON.stringify(members);
+      data.escritores = JSON.stringify(listValue(data.escritores));
+    } else if (op === 'update') {
+      data = { ...(data||{}) };
+      if (Object.prototype.hasOwnProperty.call(data,'miembros')) data.miembros = JSON.stringify(listValue(data.miembros));
+      if (Object.prototype.hasOwnProperty.call(data,'escritores')) data.escritores = JSON.stringify(listValue(data.escritores));
+      delete data.creador;
+      delete data.id;
+    }
+  }
   // En insert/upsert la solicitud debe incluir al usuario autenticado. En update/delete
   // la autorización se comprueba contra la fila existente (rows), no contra data,
   // porque al responder solo se envían estado y respondido_en.
