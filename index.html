@@ -552,10 +552,22 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
   </div>
 
   <div class="scr" id="scr-cfg-notif" style="flex-direction:column;">
-    <div class="oheader"><button class="back-btn" onclick="goScr(&#39;cfg&#39;)">←</button><h2>🔔 Notificaciones</h2></div>
+    <div class="oheader"><button class="back-btn" onclick="goScr('cfg')">←</button><h2>🔔 Notificaciones</h2></div>
     <div class="pad" style="overflow-y:auto;flex:1">
-      <div class="toggle-row"><div><div class="toggle-label">Notificaciones generales</div></div><label class="toggle"><input type="checkbox" checked=""><span class="tslider"></span></label></div>
-      <div class="toggle-row"><div><div class="toggle-label">Mensajes de chat</div></div><label class="toggle"><input type="checkbox" checked=""><span class="tslider"></span></label></div>
+      <div class="info-block">
+        <h3>Notificaciones en tus dispositivos</h3>
+        <p>Activá las notificaciones para recibir mensajes, llamadas, invitaciones grupales y actualizaciones de pedidos aunque APLI COP no esté abierta. El navegador te pedirá permiso.</p>
+      </div>
+      <div class="info-block">
+        <div style="font-size:.8rem;font-weight:700;color:#1A1A2E;margin-bottom:6px">Estado</div>
+        <p id="push-status" role="status" aria-live="polite">Comprobando compatibilidad...</p>
+        <button class="main-btn" id="push-enable-btn" type="button" onclick="pushEnable()">🔔 Activar notificaciones</button>
+        <button class="sec-btn" id="push-disable-btn" type="button" onclick="pushDisable()" style="display:none;width:100%;margin-top:10px">Desactivar en este dispositivo</button>
+      </div>
+      <div class="info-block">
+        <h3>Importante</h3>
+        <p>Las notificaciones dependen de que el navegador y el sistema operativo permitan la entrega. En iPhone, instalá APLI COP en la pantalla de inicio. El sonido lo controla el dispositivo.</p>
+      </div>
     </div>
   </div>
 
@@ -1008,6 +1020,7 @@ function enterApp(email,name){
   hideLoading();
   var wm=document.getElementById('welcome-msg'); if(wm)wm.textContent='¡Hola, '+name.split(' ')[0]+'! 👋';
   startListeners();
+  pushRefreshUI();
   buildExamples();
   showPage('pg-app');
   goScr('home');
@@ -2935,6 +2948,81 @@ try{
 }catch(e){}
 if('serviceWorker' in navigator){
   window.addEventListener('load',function(){ navigator.serviceWorker.register('sw.js').catch(function(){}); });
+}
+
+// ══════════════════════════════════════════════════════════════
+// WEB PUSH — suscripción segura vinculada a la sesión Appwrite
+// ══════════════════════════════════════════════════════════════
+function pushApplicationKey(value){
+  var s=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
+  while(s.length%4) s+='=';
+  var raw=atob(s), out=new Uint8Array(raw.length);
+  for(var i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+  return out;
+}
+function pushSetStatus(text){
+  var el=document.getElementById('push-status');
+  if(el) el.textContent=text;
+}
+async function pushRefreshUI(){
+  var enable=document.getElementById('push-enable-btn'), disable=document.getElementById('push-disable-btn');
+  if(!enable||!disable) return;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
+    pushSetStatus('Este navegador no admite notificaciones push web.');
+    enable.disabled=true; enable.textContent='No compatible'; disable.style.display='none'; return;
+  }
+  enable.disabled=false;
+  if(Notification.permission==='denied'){
+    pushSetStatus('El permiso está bloqueado. Cambialo desde la configuración del navegador.');
+    enable.textContent='Permiso bloqueado'; disable.style.display='none'; return;
+  }
+  try{
+    var reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+    if(sub){
+      pushSetStatus('Notificaciones activadas en este dispositivo.');
+      enable.textContent='Notificaciones activadas ✓'; disable.style.display='block';
+    }else{
+      pushSetStatus('Todavía no activaste las notificaciones en este dispositivo.');
+      enable.textContent='🔔 Activar notificaciones'; disable.style.display='none';
+    }
+  }catch(e){pushSetStatus('No se pudo comprobar el estado de las notificaciones.');}
+}
+async function pushEnable(){
+  var btn=document.getElementById('push-enable-btn');
+  if(btn){btn.disabled=true;btn.textContent='Activando...';}
+  try{
+    if(!CU||!_sess||!_sess.token) throw new Error('Iniciá sesión para activar las notificaciones.');
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)) throw new Error('Este navegador no admite notificaciones push web.');
+    var permission=Notification.permission;
+    if(permission==='default') permission=await Notification.requestPermission();
+    if(permission!=='granted') throw new Error('No se concedió el permiso de notificaciones.');
+    var cfg=await appwriteCall({action:'push_config',token:_sess.token});
+    if(!cfg.ok||!cfg.data||!cfg.data.publicKey) throw new Error('Falta configurar la clave pública VAPID en Appwrite.');
+    if(!cfg.data.configured) throw new Error('Faltan las claves VAPID del servidor Appwrite.');
+    var reg=await navigator.serviceWorker.ready;
+    var sub=await reg.pushManager.getSubscription();
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushApplicationKey(cfg.data.publicKey)});
+    var saved=await appwriteCall({action:'push_subscribe',token:_sess.token,subscription:sub.toJSON()});
+    if(!saved.ok) throw new Error((saved.data&&saved.data.error)||'No se pudo guardar este dispositivo.');
+    pushSetStatus('¡Listo! Este dispositivo recibirá notificaciones de APLI COP.');
+    toast('🔔','Notificaciones activadas en este dispositivo.');
+  }catch(e){
+    pushSetStatus(e&&e.message?e.message:'No se pudieron activar las notificaciones.');
+    toast('⚠️',e&&e.message?e.message:'No se pudieron activar las notificaciones.');
+  }finally{await pushRefreshUI();}
+}
+async function pushDisable(){
+  var disable=document.getElementById('push-disable-btn');
+  if(disable) disable.disabled=true;
+  try{
+    var reg=await navigator.serviceWorker.ready, sub=await reg.pushManager.getSubscription();
+    if(sub){
+      await appwriteCall({action:'push_unsubscribe',token:_sess.token,endpoint:sub.endpoint});
+      await sub.unsubscribe();
+    }
+    pushSetStatus('Notificaciones desactivadas en este dispositivo.');
+  }catch(e){pushSetStatus('No se pudieron desactivar las notificaciones.');}
+  finally{if(disable)disable.disabled=false;await pushRefreshUI();}
 }
 
 // ══════════════════════════════════════════════════════════════
