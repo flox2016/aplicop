@@ -3252,7 +3252,7 @@ function loadGroups(force){
   if(!CU||_groupsOff) return;
   if(!force&&Date.now()-_groupsAt<15000) return;
   _groupsAt=Date.now();
-  SB.from('grupos').select('*').contains('miembros',JSON.stringify([CU.email])).then(function(r){
+  SB.from('grupos').select('*').contains('miembros',CU.email).then(function(r){
     if(r.error){if(avTablaFalta(r.error))_groupsOff=true;return;}
     var next={}, nuevos=false, todos=[];
     (r.data||[]).forEach(function(g){
