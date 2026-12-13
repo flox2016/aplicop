@@ -424,7 +424,12 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     if (name === 'actualizaciones' || name === 'config_bot') return true;
     if (name === 'pedidos') return String(d.owner_email||'').toLowerCase() === email;
     if (name === 'conversaciones') return String(d.usuario||'').toLowerCase() === email;
-    if (name === 'conversaciones_chat') return canAccessChatKey(d.llave);
+    // La bandeja interna __call__ es solo señalización WebRTC, nunca un chat/contacto visible.
+    if (name === 'conversaciones_chat') {
+      const key=String(d.llave||'');
+      if (key.startsWith('__call__|')) return false;
+      return canAccessChatKey(key);
+    }
     if (name === 'presencia') return true;
     if (name === 'perfiles') return String(d.email||'').toLowerCase() === email;
     if (name === 'grupos') {
