@@ -576,6 +576,24 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
         <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;font-size:.82rem"><span>🔔 Otras notificaciones</span><input type="checkbox" id="push-pref-other" checked onchange="pushSavePreferences()"></label>
         <p id="push-pref-status" role="status" aria-live="polite" style="font-size:.72rem;color:#6B7280;margin-top:.6rem">Las preferencias se guardan en este dispositivo.</p>
       </div>
+      <div class="info-block" id="push-sound-settings">
+        <h3>🔊 Opciones de sonido</h3>
+        <p style="font-size:.75rem;color:#6B7280;margin-bottom:.7rem">Activá o desactivá los sonidos de APLI COP y elegí cómo querés que suenen los avisos mientras la app está abierta.</p>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem">
+          <span>🔔 Activar sonidos</span>
+          <input type="checkbox" id="push-sound-enabled" checked onchange="pushSavePreferences()">
+        </label>
+        <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:.75rem 0;font-size:.82rem">
+          <span>Elegir sonido</span>
+          <select id="push-sound-choice" onchange="pushSavePreferences()" style="max-width:145px;padding:.45rem;border:1px solid #D1D5DB;border-radius:8px;background:#fff;color:#1A1A2E">
+            <option value="natural">Natural</option>
+            <option value="poop">Poop</option>
+            <option value="hello">Hello</option>
+          </select>
+        </label>
+        <button class="sec-btn" type="button" onclick="pushPreviewSound()" style="width:100%;margin-top:.25rem">▶ Escuchar sonido</button>
+        <p id="push-sound-status" role="status" aria-live="polite" style="font-size:.72rem;color:#6B7280;margin-top:.55rem">Podés escuchar una muestra antes de elegir.</p>
+      </div>
       <div class="info-block">
         <h3>Importante</h3>
         <p>Las notificaciones dependen de que el navegador y el sistema operativo permitan la entrega. En iPhone, instalá APLI COP en la pantalla de inicio. El sonido lo controla el dispositivo.</p>
@@ -1241,21 +1259,37 @@ function otherOf(key){var p=key.split('|');return p[0]===CU.email?p[1]:p[0];}
 // AVISO DE MENSAJE NUEVO (sonido generado, banner y notificación del sistema)
 // ══════════════════════════════════════════════════════════════
 var _audioCtx=null, _bannerTimer=null, _bannerWho=null;
-function playMsgSound(){
+function pushPlaySound(name){
   try{
     if(!_audioCtx) _audioCtx=new (window.AudioContext||window.webkitAudioContext)();
     if(_audioCtx.state==='suspended') _audioCtx.resume();
     var t=_audioCtx.currentTime;
-    [[880,0],[1320,0.12]].forEach(function(n){
-      var o=_audioCtx.createOscillator(), g=_audioCtx.createGain();
-      o.type='sine'; o.frequency.value=n[0];
-      g.gain.setValueAtTime(0.0001,t+n[1]);
-      g.gain.exponentialRampToValueAtTime(0.25,t+n[1]+0.01);
-      g.gain.exponentialRampToValueAtTime(0.0001,t+n[1]+0.25);
-      o.connect(g); g.connect(_audioCtx.destination);
-      o.start(t+n[1]); o.stop(t+n[1]+0.3);
-    });
-  }catch(e){}
+    if(name==='poop'){
+      var o=_audioCtx.createOscillator(),g=_audioCtx.createGain();
+      o.type='triangle';o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(145,t+.38);
+      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.20,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.42);
+      o.connect(g);g.connect(_audioCtx.destination);o.start(t);o.stop(t+.44);
+    }else{
+      var notes=name==='hello'?[659,784,988,784]:[784,988,1175];
+      notes.forEach(function(freq,i){
+        var start=t+i*(name==='hello'?.14:.17),o=_audioCtx.createOscillator(),g=_audioCtx.createGain();
+        o.type='sine';o.frequency.value=freq;
+        g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(name==='hello'?.16:.13,start+.025);
+        g.gain.exponentialRampToValueAtTime(.0001,start+.22);
+        o.connect(g);g.connect(_audioCtx.destination);o.start(start);o.stop(start+.24);
+      });
+    }
+  }catch(e){console.warn('[APLI COP] No se pudo reproducir el sonido:',e);}
+}
+function pushPreviewSound(){
+  var choice=document.getElementById('push-sound-choice'),status=document.getElementById('push-sound-status');
+  pushPlaySound(choice?choice.value:'natural');
+  if(status)status.textContent='Reproduciendo muestra: '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Natural')+'.';
+}
+function playMsgSound(){
+  var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
+  if(prefs.soundEnabled===false)return;
+  pushPlaySound(['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural');
 }
 function msgPreview(last){
   if(last.del) return '🚫 Mensaje eliminado';
@@ -2981,15 +3015,29 @@ if('serviceWorker' in navigator){
 // ══════════════════════════════════════════════════════════════
 // WEB PUSH — suscripción segura vinculada a la sesión Appwrite
 // ══════════════════════════════════════════════════════════════
-var PUSH_PREF_KEYS=['message','group','call','request','assistant','updates','other'];
+var PUSH_PREF_KEYS=['message','group','call','request','assistant','updates','other','soundEnabled','soundName'];
 function pushPreferencesKey(){return 'apli_push_preferences_'+(CU?CU.email:'anon');}
 function pushReadPreferences(){
   var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
-  PUSH_PREF_KEYS.forEach(function(k){var el=document.getElementById('push-pref-'+k);if(el)el.checked=typeof prefs[k]==='boolean'?prefs[k]:true;});
+  PUSH_PREF_KEYS.forEach(function(k){
+    if(k==='soundEnabled'||k==='soundName') return;
+    var el=document.getElementById('push-pref-'+k);if(el)el.checked=typeof prefs[k]==='boolean'?prefs[k]:true;
+  });
+  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice');
+  if(soundEnabled)soundEnabled.checked=typeof prefs.soundEnabled==='boolean'?prefs.soundEnabled:true;
+  if(soundChoice)soundChoice.value=['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural';
   return prefs;
 }
 function pushCurrentPreferences(){
-  var prefs={};PUSH_PREF_KEYS.forEach(function(k){var el=document.getElementById('push-pref-'+k);prefs[k]=el?!!el.checked:true;});return prefs;
+  var prefs={};
+  PUSH_PREF_KEYS.forEach(function(k){
+    if(k==='soundEnabled'||k==='soundName') return;
+    var el=document.getElementById('push-pref-'+k);prefs[k]=el?!!el.checked:true;
+  });
+  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice');
+  prefs.soundEnabled=soundEnabled?!!soundEnabled.checked:true;
+  prefs.soundName=soundChoice&&['natural','poop','hello'].indexOf(soundChoice.value)>=0?soundChoice.value:'natural';
+  return prefs;
 }
 async function pushSavePreferences(){
   var prefs=pushCurrentPreferences(),status=document.getElementById('push-pref-status');
