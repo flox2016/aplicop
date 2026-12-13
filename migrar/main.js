@@ -23,6 +23,10 @@ const GROQ_KEY    = process.env.GROQ_API_KEY || '';
 const RC_SECRET   = process.env.reCAPTCHA_SECRET || '';
 const JWT_SECRET  = process.env.JWT_SECRET || '';
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').toLowerCase();
+const PUSH_VAPID_PUBLIC_KEY = process.env.PUSH_VAPID_PUBLIC_KEY || '';
+const PUSH_VAPID_PRIVATE_KEY = process.env.PUSH_VAPID_PRIVATE_KEY || '';
+const PUSH_VAPID_SUBJECT = process.env.PUSH_VAPID_SUBJECT || 'mailto:soporte@aplicop.com.ar';
+let webPushInstance = null;
 const BANK_NAME = process.env.BANK_NAME || '';
 const BANK_ALIAS = process.env.BANK_ALIAS || '';
 const BANK_CBU = process.env.BANK_CBU || '';
@@ -139,6 +143,86 @@ async function checkToken(tok) {
   return { email: pl.email, nombre: pl.nombre || '' };
 }
 
+// Web Push: las suscripciones se guardan como filas reservadas en conversaciones_chat,
+// sin agregar tablas ni modificar el esquema existente.
+function getWebPush() {
+  if (!PUSH_VAPID_PUBLIC_KEY || !PUSH_VAPID_PRIVATE_KEY) return null;
+  if (!webPushInstance) {
+    const webpush = require('web-push');
+    webpush.setVapidDetails(PUSH_VAPID_SUBJECT, PUSH_VAPID_PUBLIC_KEY, PUSH_VAPID_PRIVATE_KEY);
+    webPushInstance = webpush;
+  }
+  return webPushInstance;
+}
+function pushRowKey(email) { return '__push__|' + String(email || '').trim().toLowerCase(); }
+async function pushGetSubscriptions(db, email) {
+  const found = await db.listDocuments(DB_ID, T.conversaciones_chat, [Query.equal('llave', pushRowKey(email)), Query.limit(1)]);
+  const row = found.documents?.[0] || null;
+  let list = row?.mensajes || [];
+  if (typeof list === 'string') { try { list = JSON.parse(list || '[]'); } catch (_) { list = []; } }
+  return { row, list: Array.isArray(list) ? list : [] };
+}
+async function pushSubscribe({ token='', subscription={} }) {
+  const user = await checkToken(token);
+  if (!user) return json({ ok:false, error:'Sesión inválida.' }, 401);
+  const endpoint = String(subscription?.endpoint || '');
+  const keys = subscription?.keys || {};
+  if (!/^https:\/\//i.test(endpoint) || !keys.p256dh || !keys.auth) return json({ ok:false, error:'Suscripción Push inválida.' }, 400);
+  const db = mkDB(), current = await pushGetSubscriptions(db, user.email);
+  const clean = { endpoint, keys:{ p256dh:String(keys.p256dh), auth:String(keys.auth) }, expirationTime:subscription.expirationTime || null, updatedAt:new Date().toISOString() };
+  const list = current.list.filter(x => x && x.endpoint !== endpoint);
+  list.push(clean);
+  const row = { mensajes:JSON.stringify(list.slice(-10)), participantes:JSON.stringify([user.email]), actualizado_en:new Date().toISOString() };
+  if (current.row) await db.updateDocument(DB_ID, T.conversaciones_chat, current.row.$id, row);
+  else await db.createDocument(DB_ID, T.conversaciones_chat, ID.unique(), { llave:pushRowKey(user.email), ...row });
+  return json({ ok:true, devices:list.length, configured:!!(PUSH_VAPID_PUBLIC_KEY && PUSH_VAPID_PRIVATE_KEY) });
+}
+async function pushUnsubscribe({ token='', endpoint='' }) {
+  const user = await checkToken(token);
+  if (!user) return json({ ok:false, error:'Sesión inválida.' }, 401);
+  const db = mkDB(), current = await pushGetSubscriptions(db, user.email);
+  const list = current.list.filter(x => x && x.endpoint !== String(endpoint || ''));
+  if (current.row) {
+    if (list.length) await db.updateDocument(DB_ID, T.conversaciones_chat, current.row.$id, { mensajes:JSON.stringify(list), actualizado_en:new Date().toISOString() });
+    else await db.deleteDocument(DB_ID, T.conversaciones_chat, current.row.$id);
+  }
+  return json({ ok:true });
+}
+async function pushDispatch(email, notification) {
+  try {
+    const webpush = getWebPush();
+    if (!webpush) return 0;
+    const db = mkDB(), current = await pushGetSubscriptions(db, email);
+    if (!current.list.length) return 0;
+    const payload = JSON.stringify({
+      title:String(notification?.title || 'APLI COP').slice(0,80),
+      body:String(notification?.body || 'Tenés una novedad.').slice(0,180),
+      url:String(notification?.url || '/').slice(0,300),
+      tag:String(notification?.tag || 'aplicop').slice(0,100),
+      kind:String(notification?.kind || 'general').slice(0,30)
+    });
+    const kept = [];
+    let sent = 0;
+    for (const sub of current.list) {
+      try { await webpush.sendNotification(sub, payload, { TTL:120, urgency:notification?.kind==='call'?'high':'normal' }); kept.push(sub); sent++; }
+      catch (e) { if (e?.statusCode !== 404 && e?.statusCode !== 410) kept.push(sub); }
+    }
+    if (current.row && kept.length !== current.list.length) {
+      if (kept.length) await db.updateDocument(DB_ID,T.conversaciones_chat,current.row.$id,{mensajes:JSON.stringify(kept),actualizado_en:new Date().toISOString()});
+      else await db.deleteDocument(DB_ID,T.conversaciones_chat,current.row.$id);
+    }
+    return sent;
+  } catch (e) {
+    console.warn('[APLI COP] Web Push:', e?.message || e);
+    return 0;
+  }
+}
+async function pushConfig({ token='' }) {
+  const user = await checkToken(token);
+  if (!user) return json({ ok:false, error:'Sesión inválida.' }, 401);
+  return json({ ok:true, publicKey:PUSH_VAPID_PUBLIC_KEY, configured:!!(PUSH_VAPID_PUBLIC_KEY && PUSH_VAPID_PRIVATE_KEY) });
+}
+
 // ───────────────────────────────────────────────
 //  ROUTER
 // ───────────────────────────────────────────────
@@ -168,6 +252,9 @@ async function handleRequest({ req }) {
       case 'call_signal_send': return await callSignalSend(body);
       case 'call_signal_poll': return await callSignalPoll(body);
       case 'call_signal_ack': return await callSignalAck(body);
+      case 'push_config': return await pushConfig(body);
+      case 'push_subscribe': return await pushSubscribe(body);
+      case 'push_unsubscribe': return await pushUnsubscribe(body);
 
       // ───── trámites ─────
       case 'tramite_auth': return await tramiteAuth(body);
@@ -271,6 +358,10 @@ async function callSignalSend({token='',to='',signal={}}) {
     const row={mensajes:JSON.stringify(messages.slice(-100)),participantes:JSON.stringify([to]),actualizado_en:now};
     if(existing) await db.updateDocument(DB_ID,T.conversaciones_chat,existing.$id,row);
     else await db.createDocument(DB_ID,T.conversaciones_chat,ID.unique(),{llave:inboxKey,...row});
+    if (type === 'invite' || type === 'group_invite') {
+      const isGroup = type === 'group_invite';
+      await pushDispatch(to, { title:isGroup?'Invitación a llamada grupal':'Llamada entrante', body:(user.nombre || user.email) + (isGroup?' te invitó a una llamada grupal.':' te está llamando.'), url:'/', tag:'apli-call-'+event.id, kind:'call' });
+    }
     return json({ok:true,id:event.id});
   });
 }
@@ -447,7 +538,7 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     // La bandeja interna __call__ es solo señalización WebRTC, nunca un chat/contacto visible.
     if (name === 'conversaciones_chat') {
       const key=String(d.llave||'');
-      if (key.startsWith('__call__|')) return false;
+      if (key.startsWith('__call__|') || key.startsWith('__push__|')) return false;
       return canAccessChatKey(key);
     }
     if (name === 'presencia') return true;
@@ -604,6 +695,10 @@ async function userChatAdd({ token='', key='', message={} }) {
     const row={mensajes:JSON.stringify(messages),participantes:JSON.stringify(parts),actualizado_en:new Date().toISOString()};
     if(existing) await db.updateDocument(DB_ID,T.conversaciones_chat,existing.$id,row);
     else await db.createDocument(DB_ID,T.conversaciones_chat,ID.unique(),{llave:key,...row});
+    const recipient = parts.find(x => x.toLowerCase() !== user.email.toLowerCase() && x !== '__admin__');
+    if (recipient && recipient.includes('@')) {
+      await pushDispatch(recipient, { title:user.nombre || user.email, body:String(message.text || (message.type==='audio'?'🎤 Audio':message.type==='image'?'🖼️ Imagen':'Nuevo mensaje')).slice(0,140), url:'/', tag:'apli-chat-'+key, kind:'message' });
+    }
     return json({ok:true});
   };
   const prev=userChatLocks.get(key)||Promise.resolve();
@@ -665,7 +760,13 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
     const changed = [];
     for (const d of targets) {
       if (op === 'delete') await db.deleteDocument(DB_ID, collection, d.$id);
-      else changed.push(await db.updateDocument(DB_ID, collection, d.$id, writeData));
+      else {
+        const updated = await db.updateDocument(DB_ID, collection, d.$id, writeData);
+        changed.push(updated);
+        if (collection === T.pedidos && d.owner_email) {
+          await pushDispatch(d.owner_email, { title:'Actualización de pedido', body:'Tu pedido fue actualizado en APLI COP.', url:'/', tag:'apli-order-'+d.$id, kind:'order' });
+        }
+      }
     }
     return json({ data:changed.map(d => ({ ...d, id:d.$id })), total:targets.length });
   }
@@ -709,6 +810,10 @@ async function adminChatAdd({ token='', key='', message={} }) {
     };
     if (existing) await db.updateDocument(DB_ID, T.conversaciones_chat, existing.$id, row);
     else await db.createDocument(DB_ID, T.conversaciones_chat, ID.unique(), { llave:key, ...row });
+    const recipient = parts.find(x => x.toLowerCase() !== admin.email.toLowerCase() && x !== '__admin__');
+    if (recipient && recipient.includes('@')) {
+      await pushDispatch(recipient, { title:'APLI COP Soporte', body:String(message.text || 'Tenés un mensaje nuevo de soporte.').slice(0,140), url:'/', tag:'apli-admin-chat-'+recipient, kind:'message' });
+    }
     return json({ ok:true });
   };
   const previous = adminChatLocks.get(key) || Promise.resolve();
