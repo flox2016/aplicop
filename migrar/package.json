@@ -9,6 +9,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "node-appwrite": "^32.0.0"
+    "node-appwrite": "^32.0.0",
+    "web-push": "^3.6.7"
   }
 }
