@@ -223,6 +223,32 @@ async function pushConfig({ token='' }) {
   return json({ ok:true, publicKey:PUSH_VAPID_PUBLIC_KEY, configured:!!(PUSH_VAPID_PUBLIC_KEY && PUSH_VAPID_PRIVATE_KEY) });
 }
 
+async function pushGroupChatMessage(db, key, beforeRaw, afterRaw, sender) {
+  if (!String(key || '').startsWith('g:')) return;
+  const parse = value => {
+    if (Array.isArray(value)) return value;
+    if (typeof value === 'string') { try { const a=JSON.parse(value || '[]'); return Array.isArray(a)?a:[]; } catch (_) {} }
+    return [];
+  };
+  const before=parse(beforeRaw), after=parse(afterRaw);
+  if (!after.length) return;
+  const last=after[after.length-1];
+  const previous=before[before.length-1];
+  if (!last || String(last.from || '').toLowerCase() !== String(sender || '').toLowerCase()) return;
+  if (previous && String(previous.id || '') === String(last.id || '') && before.length >= after.length) return;
+  try {
+    const group=await db.getDocument(DB_ID,T.grupos,String(key).slice(2));
+    let members=group.miembros || [];
+    if (typeof members==='string') { try { members=JSON.parse(members || '[]'); } catch (_) { members=[]; } }
+    if (!Array.isArray(members)) members=[];
+    const body=String(last.text || (last.type==='audio'?'🎤 Audio':last.type==='image'?'🖼️ Imagen':last.type==='video'?'🎥 Video':'Nuevo mensaje')).slice(0,140);
+    for (const member of new Set(members.map(x=>String(x||'').toLowerCase()).filter(x=>x && x!==String(sender||'').toLowerCase()))) {
+      if (member.includes('@')) await pushDispatch(member,{title:'Mensaje en grupo',body,url:'/',tag:'apli-group-'+key+'-'+String(last.id||Date.now()),kind:'message'});
+    }
+  } catch (e) { console.warn('[APLI COP] Aviso de grupo:',e?.message||e); }
+}
+
+
 // ───────────────────────────────────────────────
 //  ROUTER
 // ───────────────────────────────────────────────
@@ -654,20 +680,32 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     const rowId = id ? String(id) : ID.unique();
     if (id && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,35}$/.test(rowId)) return json({data:null,error:'Identificador inválido.'},400);
     const created=await db.createDocument(DB_ID,T[name],rowId,data||{});
+    if (name === 'conversaciones_chat') await pushGroupChatMessage(db,String(data.llave||''),[],data.mensajes,email);
     return json({data:{...created,id:created.$id},total:1});
   }
   if (op === 'upsert') {
     const field=String(conflict||'');
     const existing=field?rows.find(d=>d[field]===data[field]):null;
-    if(existing){const updated=await db.updateDocument(DB_ID,T[name],existing.$id,data||{});return json({data:{...updated,id:updated.$id},total:1});}
+    if(existing){
+      const updated=await db.updateDocument(DB_ID,T[name],existing.$id,data||{});
+      if (name === 'conversaciones_chat') await pushGroupChatMessage(db,String(data.llave||existing.llave||''),existing.mensajes,data.mensajes,email);
+      return json({data:{...updated,id:updated.$id},total:1});
+    }
     const rowId = id ? String(id) : ID.unique();
     if (id && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,35}$/.test(rowId)) return json({data:null,error:'Identificador inválido.'},400);
     const created=await db.createDocument(DB_ID,T[name],rowId,data||{});
+    if (name === 'conversaciones_chat') await pushGroupChatMessage(db,String(data.llave||''),[],data.mensajes,email);
     return json({data:{...created,id:created.$id},total:1});
   }
   if (op === 'update' || op === 'delete') {
     const targets=rows.filter(d=>!id||d.$id===id), changed=[];
-    for(const d of targets){if(op==='delete') await db.deleteDocument(DB_ID,T[name],d.$id);else changed.push(await db.updateDocument(DB_ID,T[name],d.$id,data||{}));}
+    for(const d of targets){
+      if(op==='delete') await db.deleteDocument(DB_ID,T[name],d.$id);
+      else {
+        changed.push(await db.updateDocument(DB_ID,T[name],d.$id,data||{}));
+        if (name === 'conversaciones_chat') await pushGroupChatMessage(db,String(d.llave||data.llave||''),d.mensajes,data.mensajes,email);
+      }
+    }
     return json({data:changed.map(d=>({...d,id:d.$id})),total:targets.length});
   }
   return json({data:null,error:'Operación no permitida.'},400);
@@ -698,6 +736,8 @@ async function userChatAdd({ token='', key='', message={} }) {
     const recipient = parts.find(x => x.toLowerCase() !== user.email.toLowerCase() && x !== '__admin__');
     if (recipient && recipient.includes('@')) {
       await pushDispatch(recipient, { title:user.nombre || user.email, body:String(message.text || (message.type==='audio'?'🎤 Audio':message.type==='image'?'🖼️ Imagen':'Nuevo mensaje')).slice(0,140), url:'/', tag:'apli-chat-'+key, kind:'message' });
+    } else if (parts.includes('__admin__') && ADMIN_EMAIL && ADMIN_EMAIL !== user.email.toLowerCase()) {
+      await pushDispatch(ADMIN_EMAIL, { title:user.nombre || user.email, body:String(message.text || 'Tenés un mensaje nuevo para Soporte.').slice(0,140), url:'/', tag:'apli-admin-inbox-'+user.email, kind:'message' });
     }
     return json({ok:true});
   };
