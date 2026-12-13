@@ -162,20 +162,42 @@ async function pushGetSubscriptions(db, email) {
   if (typeof list === 'string') { try { list = JSON.parse(list || '[]'); } catch (_) { list = []; } }
   return { row, list: Array.isArray(list) ? list : [] };
 }
-async function pushSubscribe({ token='', subscription={} }) {
+const PUSH_PREF_KEYS = ['message','group','call','request','assistant','updates','other'];
+function cleanPushPreferences(value, fallback={}) {
+  const out = {};
+  for (const key of PUSH_PREF_KEYS) out[key] = typeof value?.[key] === 'boolean' ? value[key] : (typeof fallback?.[key] === 'boolean' ? fallback[key] : true);
+  return out;
+}
+async function pushSubscribe({ token='', subscription={}, preferences={} }) {
   const user = await checkToken(token);
   if (!user) return json({ ok:false, error:'Sesión inválida.' }, 401);
   const endpoint = String(subscription?.endpoint || '');
   const keys = subscription?.keys || {};
   if (!/^https:\/\//i.test(endpoint) || !keys.p256dh || !keys.auth) return json({ ok:false, error:'Suscripción Push inválida.' }, 400);
   const db = mkDB(), current = await pushGetSubscriptions(db, user.email);
-  const clean = { endpoint, keys:{ p256dh:String(keys.p256dh), auth:String(keys.auth) }, expirationTime:subscription.expirationTime || null, updatedAt:new Date().toISOString() };
+  const previous = current.list.find(x => x && x.endpoint === endpoint);
+  const clean = { endpoint, keys:{ p256dh:String(keys.p256dh), auth:String(keys.auth) }, expirationTime:subscription.expirationTime || null, preferences:cleanPushPreferences(preferences, previous?.preferences), updatedAt:new Date().toISOString() };
   const list = current.list.filter(x => x && x.endpoint !== endpoint);
   list.push(clean);
   const row = { mensajes:JSON.stringify(list.slice(-10)), participantes:JSON.stringify([user.email]), actualizado_en:new Date().toISOString() };
   if (current.row) await db.updateDocument(DB_ID, T.conversaciones_chat, current.row.$id, row);
   else await db.createDocument(DB_ID, T.conversaciones_chat, ID.unique(), { llave:pushRowKey(user.email), ...row });
   return json({ ok:true, devices:list.length, configured:!!(PUSH_VAPID_PUBLIC_KEY && PUSH_VAPID_PRIVATE_KEY) });
+}
+async function pushPreferences({ token='', endpoint='', preferences={} }) {
+  const user = await checkToken(token);
+  if (!user) return json({ ok:false, error:'Sesión inválida.' }, 401);
+  if (!String(endpoint || '').startsWith('https://')) return json({ ok:false, error:'Dispositivo inválido.' }, 400);
+  const db = mkDB(), current = await pushGetSubscriptions(db, user.email);
+  let found = false;
+  const list = current.list.map(sub => {
+    if (!sub || sub.endpoint !== endpoint) return sub;
+    found = true;
+    return { ...sub, preferences:cleanPushPreferences(preferences, sub.preferences), updatedAt:new Date().toISOString() };
+  });
+  if (!found) return json({ ok:false, error:'Este dispositivo todavía no tiene notificaciones activadas.' }, 404);
+  await db.updateDocument(DB_ID, T.conversaciones_chat, current.row.$id, { mensajes:JSON.stringify(list), actualizado_en:new Date().toISOString() });
+  return json({ ok:true });
 }
 async function pushUnsubscribe({ token='', endpoint='' }) {
   const user = await checkToken(token);
@@ -194,18 +216,25 @@ async function pushDispatch(email, notification) {
     if (!webpush) return 0;
     const db = mkDB(), current = await pushGetSubscriptions(db, email);
     if (!current.list.length) return 0;
+    const kind = String(notification?.kind || 'general').slice(0,30);
+    const category = ({ message:'message', group_message:'group', call:'call', video_call:'call', request:'request', assistant:'assistant', order:'updates', update:'updates', general:'other' })[kind] || 'other';
     const payload = JSON.stringify({
       title:String(notification?.title || 'APLI COP').slice(0,80),
       body:String(notification?.body || 'Tenés una novedad.').slice(0,180),
       url:String(notification?.url || '/').slice(0,300),
       tag:String(notification?.tag || 'aplicop').slice(0,100),
-      kind:String(notification?.kind || 'general').slice(0,30)
+      kind,
+      category
     });
     const kept = [];
     let sent = 0;
     for (const sub of current.list) {
-      try { await webpush.sendNotification(sub, payload, { TTL:120, urgency:notification?.kind==='call'?'high':'normal' }); kept.push(sub); sent++; }
-      catch (e) { if (e?.statusCode !== 404 && e?.statusCode !== 410) kept.push(sub); }
+      if (!sub || !sub.endpoint) continue;
+      kept.push(sub);
+      const preferences = cleanPushPreferences(sub.preferences);
+      if (preferences[category] === false) continue;
+      try { await webpush.sendNotification(sub, payload, { TTL:120, urgency:kind==='call' || kind==='video_call'?'high':'normal' }); sent++; }
+      catch (e) { if (e?.statusCode === 404 || e?.statusCode === 410) kept.pop(); }
     }
     if (current.row && kept.length !== current.list.length) {
       if (kept.length) await db.updateDocument(DB_ID,T.conversaciones_chat,current.row.$id,{mensajes:JSON.stringify(kept),actualizado_en:new Date().toISOString()});
@@ -243,7 +272,7 @@ async function pushGroupChatMessage(db, key, beforeRaw, afterRaw, sender) {
     if (!Array.isArray(members)) members=[];
     const body=String(last.text || (last.type==='audio'?'🎤 Audio':last.type==='image'?'🖼️ Imagen':last.type==='video'?'🎥 Video':'Nuevo mensaje')).slice(0,140);
     for (const member of new Set(members.map(x=>String(x||'').toLowerCase()).filter(x=>x && x!==String(sender||'').toLowerCase()))) {
-      if (member.includes('@')) await pushDispatch(member,{title:'Mensaje en grupo',body,url:'/',tag:'apli-group-'+key+'-'+String(last.id||Date.now()),kind:'message'});
+      if (member.includes('@')) await pushDispatch(member,{title:'Mensaje en grupo',body,url:'/',tag:'apli-group-'+key+'-'+String(last.id||Date.now()),kind:'group_message'});
     }
   } catch (e) { console.warn('[APLI COP] Aviso de grupo:',e?.message||e); }
 }
@@ -280,6 +309,7 @@ async function handleRequest({ req }) {
       case 'call_signal_ack': return await callSignalAck(body);
       case 'push_config': return await pushConfig(body);
       case 'push_subscribe': return await pushSubscribe(body);
+      case 'push_preferences': return await pushPreferences(body);
       case 'push_unsubscribe': return await pushUnsubscribe(body);
 
       // ───── trámites ─────
