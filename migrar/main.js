@@ -235,7 +235,8 @@ async function callSignalSend({token='',to='',signal={}}) {
   if(!to || to===user.email.toLowerCase() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ok:false,error:'Destinatario inválido.'},400);
   if(!signal || typeof signal!=='object' || Array.isArray(signal)) return json({ok:false,error:'Señal inválida.'},400);
   const type=String(signal.t||'');
-  if(!['invite','accept','reject','end'].includes(type)) return json({ok:false,error:'Tipo de señal no permitido.'},400);
+  const allowedTypes=['invite','accept','reject','end','group_invite','group_join','group_offer','group_answer','group_leave','group_end'];
+  if(!allowedTypes.includes(type)) return json({ok:false,error:'Tipo de señal no permitido.'},400);
   const clean={t:type};
   if(type==='invite') {
     clean.video=!!signal.video;
@@ -246,6 +247,16 @@ async function callSignalSend({token='',to='',signal={}}) {
     if(!clean.sdp || clean.sdp.length>100000) return json({ok:false,error:'Respuesta de llamada inválida.'},400);
   } else if(type==='reject') {
     clean.reason=['busy','nomedia'].includes(String(signal.reason||''))?String(signal.reason):'';
+  } else if(type.startsWith('group_')) {
+    clean.room=String(signal.room||'').slice(0,100);
+    if(!clean.room) return json({ok:false,error:'Sala grupal inválida.'},400);
+    if(type==='group_invite') {
+      clean.video=!!signal.video;
+      clean.members=Array.isArray(signal.members)?Array.from(new Set(signal.members.map(x=>String(x||'').trim().toLowerCase()).filter(x=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x)))).slice(0,30):[];
+    } else if(type==='group_offer'||type==='group_answer') {
+      clean.sdp=String(signal.sdp||'');
+      if(!clean.sdp||clean.sdp.length>100000) return json({ok:false,error:'Descripción WebRTC grupal inválida.'},400);
+    }
   }
   const db=mkDB(), inboxKey=callInboxKey(to), now=new Date().toISOString();
   const event={id:rand(16),from:user.email,fromName:String(user.nombre||user.email).slice(0,80),to,created_at:now,...clean};
