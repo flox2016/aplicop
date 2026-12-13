@@ -359,7 +359,13 @@ function matchesFilters(doc, filters) {
     const value = f.field === 'id' ? doc.$id : doc[f.field];
     if (f.op === 'equal') return Array.isArray(f.value) ? f.value.includes(value) : value === f.value;
     if (f.op === 'notEqual') return value !== f.value;
-    if (f.op === 'contains') return Array.isArray(value) ? value.includes(f.value) : String(value || '').includes(String(f.value));
+    if (f.op === 'contains') {
+      if (Array.isArray(value)) return value.includes(f.value);
+      if (f.field === 'miembros' && typeof value === 'string') {
+        try { const parsed=JSON.parse(value); if (Array.isArray(parsed)) return parsed.includes(f.value); } catch (_) {}
+      }
+      return String(value || '').includes(String(f.value));
+    }
     if (f.op === 'or') return (f.filters || []).some(x => doc[x.field] === x.value);
     return true;
   });
@@ -390,7 +396,10 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   if (name === 'actualizaciones' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
   if (name === 'config_bot' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
   const db = mkDB();
-  const docs = await listAllDocuments(db, T[name], buildQueries(filters), Math.max(1,Math.min(500,Number(limit)||200)), Math.max(0,Number(offset)||0));
+  const dbFilters = name === 'grupos' ? (Array.isArray(filters) ? filters.filter(f => !(f && f.field === 'miembros' && f.op === 'contains')) : []) : filters;
+  // miembros se guarda como JSON dentro de un campo String; no usar Query.contains de Appwrite
+  // porque compara el valor completo y puede ocultar el grupo al creador cuando se suma otro miembro.
+  const docs = await listAllDocuments(db, T[name], buildQueries(dbFilters), Math.max(1,Math.min(500,Number(limit)||200)), Math.max(0,Number(offset)||0));
   // Las conversaciones de grupo usan la clave g:<id>; validar contra los miembros reales.
   let allowedGroupChatKeys = new Set();
   if (name === 'conversaciones_chat') {
