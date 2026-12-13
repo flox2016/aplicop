@@ -252,7 +252,7 @@ async function callSignalSend({token='',to='',signal={}}) {
     if(!clean.room) return json({ok:false,error:'Sala grupal inválida.'},400);
     if(type==='group_invite') {
       clean.video=!!signal.video;
-      clean.members=Array.isArray(signal.members)?Array.from(new Set(signal.members.map(x=>String(x||'').trim().toLowerCase()).filter(x=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x)))).slice(0,30):[];
+      clean.members=Array.isArray(signal.members)?Array.from(new Set(signal.members.map(x=>String(x||'').trim().toLowerCase()).filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))).slice(0,30):[];
     } else if(type==='group_offer'||type==='group_answer') {
       clean.sdp=String(signal.sdp||'');
       if(!clean.sdp||clean.sdp.length>100000) return json({ok:false,error:'Descripción WebRTC grupal inválida.'},400);
