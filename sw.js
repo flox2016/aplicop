@@ -28,6 +28,7 @@ self.addEventListener('push', function (event) {
     tag: String(data.tag || 'aplicop'),
     renotify: true,
     requireInteraction: kind === 'call' || kind === 'video_call',
+    silent: false,
     data: { url: String(data.url || './'), kind, category },
     vibrate: kind === 'call' || kind === 'video_call' ? [200, 100, 200, 100, 300] : [120, 60, 120]
   };
