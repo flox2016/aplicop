@@ -391,6 +391,25 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   if (name === 'config_bot' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
   const db = mkDB();
   const docs = await listAllDocuments(db, T[name], buildQueries(filters), Math.max(1,Math.min(500,Number(limit)||200)), Math.max(0,Number(offset)||0));
+  // Las conversaciones de grupo usan la clave g:<id>; validar contra los miembros reales.
+  let allowedGroupChatKeys = new Set();
+  if (name === 'conversaciones_chat') {
+    const groupDocs = await listAllDocuments(db, T.grupos, [], 500, 0);
+    for (const group of groupDocs) {
+      let members = group.miembros || [];
+      if (typeof members === 'string') { try { members = JSON.parse(members || '[]'); } catch (_) { members = []; } }
+      if (!Array.isArray(members)) members = [];
+      if (String(group.creador || '').toLowerCase() === email || members.some(x => String(x || '').toLowerCase() === email)) {
+        allowedGroupChatKeys.add('g:' + String(group.$id || group.id || ''));
+      }
+    }
+  }
+  const canAccessChatKey = key => {
+    const value = String(key || '');
+    if (!value) return false;
+    if (value.startsWith('g:')) return allowedGroupChatKeys.has(value);
+    return value.split('|').map(x => x.toLowerCase()).includes(email);
+  };
   // Una invitación pendiente permite al destinatario consultar ese grupo y unirse,
   // pero no modificar su nombre, permisos ni otros integrantes.
   let invitedGroupIds = new Set();
@@ -405,7 +424,7 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     if (name === 'actualizaciones' || name === 'config_bot') return true;
     if (name === 'pedidos') return String(d.owner_email||'').toLowerCase() === email;
     if (name === 'conversaciones') return String(d.usuario||'').toLowerCase() === email;
-    if (name === 'conversaciones_chat') return String(d.llave||'').split('|').map(x=>x.toLowerCase()).includes(email);
+    if (name === 'conversaciones_chat') return canAccessChatKey(d.llave);
     if (name === 'presencia') return true;
     if (name === 'perfiles') return String(d.email||'').toLowerCase() === email;
     if (name === 'grupos') {
@@ -448,7 +467,7 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   }
   if (name === 'conversaciones_chat') {
     const key=String(data.llave||'');
-    if (!key || !key.split('|').map(x=>x.toLowerCase()).includes(email)) return json({data:null,error:'Conversación no autorizada.'},403);
+    if (!canAccessChatKey(key)) return json({data:null,error:'Conversación no autorizada.'},403);
     if (Array.isArray(data.mensajes)) data.mensajes=JSON.stringify(data.mensajes);
     if (Array.isArray(data.participantes)) data.participantes=JSON.stringify(data.participantes);
   }
