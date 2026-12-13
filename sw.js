@@ -19,14 +19,17 @@ self.addEventListener('push', function (event) {
   try { data = event.data ? event.data.json() : {}; }
   catch (_) { data = { body: event.data ? event.data.text() : 'Tenés una novedad.' }; }
   const title = String(data.title || 'APLI COP');
+  const kind = String(data.kind || 'general');
+  const category = String(data.category || 'other');
   const options = {
     body: String(data.body || 'Tenés una novedad.'),
     icon: './icon-192.png',
     badge: './icon-192.png',
     tag: String(data.tag || 'aplicop'),
     renotify: true,
-    requireInteraction: data.kind === 'call',
-    data: { url: String(data.url || './'), kind: String(data.kind || 'general') }
+    requireInteraction: kind === 'call' || kind === 'video_call',
+    data: { url: String(data.url || './'), kind, category },
+    vibrate: kind === 'call' || kind === 'video_call' ? [200, 100, 200, 100, 300] : [120, 60, 120]
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
