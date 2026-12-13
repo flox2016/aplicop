@@ -1033,6 +1033,22 @@ function enterApp(email,name){
   var wm=document.getElementById('welcome-msg'); if(wm)wm.textContent='¡Hola, '+name.split(' ')[0]+'! 👋';
   startListeners();
   pushRefreshUI();
+  // Si la app se abrió desde una notificación privada, abrir el chat del remitente.
+  try {
+    var pushParams=new URLSearchParams(location.search);
+    var pushSender=pushParams.get('apli_chat');
+    if(pushSender){
+      history.replaceState({},'',location.pathname+location.hash);
+      var pushTries=0;
+      var pushTimer=setInterval(function(){
+        pushTries++;
+        if(!CU || CU.email!==email){clearInterval(pushTimer);return;}
+        var pushIndex=_contacts.findIndex(function(c){return String(c.email||'').toLowerCase()===String(pushSender).toLowerCase();});
+        if(pushIndex>=0){clearInterval(pushTimer);openConvo(pushIndex);}
+        else if(pushTries>=20){clearInterval(pushTimer);}
+      },500);
+    }
+  } catch(pushErr){console.warn('[APLI COP] No se pudo abrir el chat desde la notificación:',pushErr);}
   buildExamples();
   showPage('pg-app');
   goScr('home');
