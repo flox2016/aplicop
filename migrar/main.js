@@ -765,7 +765,7 @@ async function userChatAdd({ token='', key='', message={} }) {
     else await db.createDocument(DB_ID,T.conversaciones_chat,ID.unique(),{llave:key,...row});
     const recipient = parts.find(x => x.toLowerCase() !== user.email.toLowerCase() && x !== '__admin__');
     if (recipient && recipient.includes('@')) {
-      await pushDispatch(recipient, { title:user.nombre || user.email, body:String(message.text || (message.type==='audio'?'🎤 Audio':message.type==='image'?'🖼️ Imagen':'Nuevo mensaje')).slice(0,140), url:'/', tag:'apli-chat-'+key, kind:'message' });
+      await pushDispatch(recipient, { title:user.nombre || user.email, body:String(message.text || (message.type==='audio'?'🎤 Audio':message.type==='image'?'🖼️ Imagen':'Nuevo mensaje')).slice(0,140), url:'/?apli_chat='+encodeURIComponent(user.email), tag:'apli-chat-'+key, kind:'message' });
     } else if (parts.includes('__admin__') && ADMIN_EMAIL && ADMIN_EMAIL !== user.email.toLowerCase()) {
       await pushDispatch(ADMIN_EMAIL, { title:user.nombre || user.email, body:String(message.text || 'Tenés un mensaje nuevo para Soporte.').slice(0,140), url:'/', tag:'apli-admin-inbox-'+user.email, kind:'message' });
     }
