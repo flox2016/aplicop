@@ -391,6 +391,16 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
   if (name === 'config_bot' && op !== 'select') return json({ data:null, error:'Solo lectura.' }, 403);
   const db = mkDB();
   const docs = await listAllDocuments(db, T[name], buildQueries(filters), Math.max(1,Math.min(500,Number(limit)||200)), Math.max(0,Number(offset)||0));
+  // Una invitación pendiente permite al destinatario consultar ese grupo y unirse,
+  // pero no modificar su nombre, permisos ni otros integrantes.
+  let invitedGroupIds = new Set();
+  if (name === 'grupos' && (op === 'select' || op === 'update')) {
+    const invitations = await listAllDocuments(db, T.solicitudes, [
+      Query.equal('para', email), Query.equal('tipo', 'grupo'),
+      Query.equal('estado', 'pendiente'), Query.limit(500)
+    ], 500, 0);
+    invitedGroupIds = new Set(invitations.map(x => String(x.grupo_id || '')).filter(Boolean));
+  }
   const owns = d => {
     if (name === 'actualizaciones' || name === 'config_bot') return true;
     if (name === 'pedidos') return String(d.owner_email||'').toLowerCase() === email;
@@ -400,7 +410,9 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
     if (name === 'perfiles') return String(d.email||'').toLowerCase() === email;
     if (name === 'grupos') {
       let m=d.miembros||[]; if(typeof m==='string'){try{m=JSON.parse(m);}catch(_){m=[];}}
-      return String(d.creador||'').toLowerCase()===email || (Array.isArray(m)&&m.map(x=>String(x).toLowerCase()).includes(email));
+      return String(d.creador||'').toLowerCase()===email ||
+        (Array.isArray(m)&&m.map(x=>String(x).toLowerCase()).includes(email)) ||
+        invitedGroupIds.has(String(d.$id||d.id||''));
     }
     if (name === 'solicitudes') return [d.de,d.para].some(x=>String(x||'').toLowerCase()===email);
     if (name === 'alertas_bot') return String(d.usuario||'').toLowerCase()===email;
@@ -469,6 +481,27 @@ async function userData({ token='', table='', op='select', data={}, filters=[], 
       if (Object.prototype.hasOwnProperty.call(data,'escritores')) data.escritores = JSON.stringify(listValue(data.escritores));
       delete data.creador;
       delete data.id;
+    }
+  }
+  if (name === 'grupos' && op === 'update') {
+    for (const group of rows) {
+      let oldMembers=group.miembros||[];
+      if (typeof oldMembers==='string') { try { oldMembers=JSON.parse(oldMembers||'[]'); } catch (_) { oldMembers=[]; } }
+      if (!Array.isArray(oldMembers)) oldMembers=[];
+      const isManager=String(group.creador||'').toLowerCase()===email || oldMembers.some(x=>String(x||'').toLowerCase()===email);
+      if (!isManager) {
+        const allowedKeys=new Set(['miembros','actualizado_en']);
+        const keys=Object.keys(data||{});
+        let newMembers=[]; try { newMembers=JSON.parse(data.miembros||'[]'); } catch (_) {}
+        const expected=oldMembers.map(x=>String(x||'').toLowerCase());
+        if (!invitedGroupIds.has(String(group.$id||group.id||'')) ||
+            keys.some(k=>!allowedKeys.has(k)) || !Array.isArray(newMembers) ||
+            newMembers.length!==expected.length+1 ||
+            expected.some(x=>!newMembers.map(y=>String(y||'').toLowerCase()).includes(x)) ||
+            newMembers.map(x=>String(x||'').toLowerCase()).filter(x=>x===email).length!==1) {
+          return json({data:null,error:'No tenés permiso para modificar este grupo.'},403);
+        }
+      }
     }
   }
   // En insert/upsert la solicitud debe incluir al usuario autenticado. En update/delete
