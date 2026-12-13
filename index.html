@@ -3039,6 +3039,9 @@ function pushCurrentPreferences(){
   prefs.soundName=soundChoice&&['natural','poop','hello'].indexOf(soundChoice.value)>=0?soundChoice.value:'natural';
   return prefs;
 }
+function pushServerPreferences(prefs){
+  var out={};['message','group','call','request','assistant','updates','other'].forEach(function(k){out[k]=prefs[k]!==false;});return out;
+}
 async function pushSavePreferences(){
   var prefs=pushCurrentPreferences(),status=document.getElementById('push-pref-status');
   try{localStorage.setItem(pushPreferencesKey(),JSON.stringify(prefs));}catch(e){}
@@ -3047,7 +3050,7 @@ async function pushSavePreferences(){
     if(CU&&_sess&&_sess.token&&'serviceWorker'in navigator&&'PushManager'in window){
       var reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
       if(sub){
-        var r=await appwriteCall({action:'push_preferences',token:_sess.token,endpoint:sub.endpoint,preferences:prefs});
+        var r=await appwriteCall({action:'push_preferences',token:_sess.token,endpoint:sub.endpoint,preferences:pushServerPreferences(prefs)});
         if(!r.ok)throw new Error((r.data&&r.data.error)||'No se pudieron guardar.');
       }
     }
@@ -3104,7 +3107,7 @@ async function pushEnable(){
     var reg=await navigator.serviceWorker.ready;
     var sub=await reg.pushManager.getSubscription();
     if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushApplicationKey(cfg.data.publicKey)});
-    var saved=await appwriteCall({action:'push_subscribe',token:_sess.token,subscription:sub.toJSON(),preferences:pushCurrentPreferences()});
+    var saved=await appwriteCall({action:'push_subscribe',token:_sess.token,subscription:sub.toJSON(),preferences:pushServerPreferences(pushCurrentPreferences())});
     if(!saved.ok) throw new Error((saved.data&&saved.data.error)||'No se pudo guardar este dispositivo.');
     pushSetStatus('¡Listo! Este dispositivo recibirá notificaciones de APLI COP.');
     toast('🔔','Notificaciones activadas en este dispositivo.');
