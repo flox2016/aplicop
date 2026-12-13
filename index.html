@@ -564,6 +564,18 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
         <button class="main-btn" id="push-enable-btn" type="button" onclick="pushEnable()">🔔 Activar notificaciones</button>
         <button class="sec-btn" id="push-disable-btn" type="button" onclick="pushDisable()" style="display:none;width:100%;margin-top:10px">Desactivar en este dispositivo</button>
       </div>
+      <div class="info-block" id="push-preferences">
+        <h3>Tipos de notificaciones</h3>
+        <p style="font-size:.75rem;color:#6B7280;margin-bottom:.8rem">Elegí qué avisos querés recibir en este dispositivo. Estos controles funcionan dentro de APLI COP; Android sigue administrando el permiso general.</p>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>💬 Mensajes privados</span><input type="checkbox" id="push-pref-message" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>👥 Mensajes de grupos</span><input type="checkbox" id="push-pref-group" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>📞 Llamadas y videollamadas</span><input type="checkbox" id="push-pref-call" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>📨 Solicitudes</span><input type="checkbox" id="push-pref-request" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>🤖 Asistente</span><input type="checkbox" id="push-pref-assistant" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;border-bottom:1px solid #F0F0F0;font-size:.82rem"><span>📦 Pedidos y actualizaciones</span><input type="checkbox" id="push-pref-updates" checked onchange="pushSavePreferences()"></label>
+        <label style="display:flex;align-items:center;justify-content:space-between;padding:.65rem 0;font-size:.82rem"><span>🔔 Otras notificaciones</span><input type="checkbox" id="push-pref-other" checked onchange="pushSavePreferences()"></label>
+        <p id="push-pref-status" role="status" aria-live="polite" style="font-size:.72rem;color:#6B7280;margin-top:.6rem">Las preferencias se guardan en este dispositivo.</p>
+      </div>
       <div class="info-block">
         <h3>Importante</h3>
         <p>Las notificaciones dependen de que el navegador y el sistema operativo permitan la entrega. En iPhone, instalá APLI COP en la pantalla de inicio. El sonido lo controla el dispositivo.</p>
@@ -2953,6 +2965,31 @@ if('serviceWorker' in navigator){
 // ══════════════════════════════════════════════════════════════
 // WEB PUSH — suscripción segura vinculada a la sesión Appwrite
 // ══════════════════════════════════════════════════════════════
+var PUSH_PREF_KEYS=['message','group','call','request','assistant','updates','other'];
+function pushPreferencesKey(){return 'apli_push_preferences_'+(CU?CU.email:'anon');}
+function pushReadPreferences(){
+  var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
+  PUSH_PREF_KEYS.forEach(function(k){var el=document.getElementById('push-pref-'+k);if(el)el.checked=typeof prefs[k]==='boolean'?prefs[k]:true;});
+  return prefs;
+}
+function pushCurrentPreferences(){
+  var prefs={};PUSH_PREF_KEYS.forEach(function(k){var el=document.getElementById('push-pref-'+k);prefs[k]=el?!!el.checked:true;});return prefs;
+}
+async function pushSavePreferences(){
+  var prefs=pushCurrentPreferences(),status=document.getElementById('push-pref-status');
+  try{localStorage.setItem(pushPreferencesKey(),JSON.stringify(prefs));}catch(e){}
+  if(status)status.textContent='Guardando preferencias...';
+  try{
+    if(CU&&_sess&&_sess.token&&'serviceWorker'in navigator&&'PushManager'in window){
+      var reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();
+      if(sub){
+        var r=await appwriteCall({action:'push_preferences',token:_sess.token,endpoint:sub.endpoint,preferences:prefs});
+        if(!r.ok)throw new Error((r.data&&r.data.error)||'No se pudieron guardar.');
+      }
+    }
+    if(status)status.textContent='Preferencias guardadas para este dispositivo.';
+  }catch(e){if(status)status.textContent=e.message||'No se pudieron guardar las preferencias.';}
+}
 function pushApplicationKey(value){
   var s=String(value||'').replace(/-/g,'+').replace(/_/g,'/');
   while(s.length%4) s+='=';
@@ -2965,6 +3002,7 @@ function pushSetStatus(text){
   if(el) el.textContent=text;
 }
 async function pushRefreshUI(){
+  pushReadPreferences();
   var enable=document.getElementById('push-enable-btn'), disable=document.getElementById('push-disable-btn');
   if(!enable||!disable) return;
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){
@@ -3002,7 +3040,7 @@ async function pushEnable(){
     var reg=await navigator.serviceWorker.ready;
     var sub=await reg.pushManager.getSubscription();
     if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushApplicationKey(cfg.data.publicKey)});
-    var saved=await appwriteCall({action:'push_subscribe',token:_sess.token,subscription:sub.toJSON()});
+    var saved=await appwriteCall({action:'push_subscribe',token:_sess.token,subscription:sub.toJSON(),preferences:pushCurrentPreferences()});
     if(!saved.ok) throw new Error((saved.data&&saved.data.error)||'No se pudo guardar este dispositivo.');
     pushSetStatus('¡Listo! Este dispositivo recibirá notificaciones de APLI COP.');
     toast('🔔','Notificaciones activadas en este dispositivo.');
