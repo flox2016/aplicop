@@ -4639,7 +4639,7 @@ async function groupCallStart(video){
 }
 function groupCallOnInvite(p){
   if(!p.room||isBlocked(p.from))return;
-  if(_gcall){groupCallSend(p.from,{t:'group_leave',room:p.room}).catch(function(){});return;}
+  if(_gcall||_call||_incoming){groupCallSend(p.from,{t:'group_leave',room:p.room}).catch(function(){});return;}
   _gcallIncoming=p;
   document.getElementById('gcall-in-title').textContent='👥 '+(p.fromName||p.from)+' te invita';
   document.getElementById('gcall-in-desc').textContent=p.video?'Te invitaron a una videollamada grupal.':'Te invitaron a una llamada grupal.';
@@ -4648,7 +4648,7 @@ function groupCallOnInvite(p){
 async function groupCallAccept(){
   var p=_gcallIncoming;if(!p)return;
   document.getElementById('gcall-incoming').style.display='none';_gcallIncoming=null;
-  var stream;try{stream=await callGetMedia(!!p.video);}catch(e){toast('❌','Necesitás permitir el micrófono');return;}
+  var stream;try{stream=await callGetMedia(!!p.video);}catch(e){toast('❌','Necesitás permitir el micrófono');(Array.isArray(p.members)?p.members:[p.from]).forEach(function(email){if(email&&email!==CU.email)groupCallSend(email,{t:'group_leave',room:p.room}).catch(function(){});});return;}
   var members=Array.isArray(p.members)?p.members.slice():[p.from];members=Array.from(new Set(members.map(function(x){return String(x||'').toLowerCase();}).filter(function(x){return x&&x!==CU.email.toLowerCase();})));
   _gcall={room:String(p.room),name:(currentContact&&currentContact.name)||'Grupo',video:!!stream.getVideoTracks().length,stream:stream,peers:{},members:members,owner:false};
   document.getElementById('gcall-title').textContent='👥 Llamada grupal';
