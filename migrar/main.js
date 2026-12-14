@@ -1480,15 +1480,61 @@ async function convSetTitle({ token='', convId='', title='' }) {
 // ═══════════════════════════════════════════════
 //  GROQ CHAT
 // ═══════════════════════════════════════════════
+// Evita superar el TPM de Groq cuando el usuario adjunta HTML,
+// documentos o historiales extensos. Los data URI (imágenes/base64)
+// no aportan contexto útil para analizar el código y se eliminan.
+function limitarTextoIA(value, maxChars, conservarExtremos=false) {
+  let s = String(value ?? '');
+  s = s.replace(/data:[^;,]+;base64,[A-Za-z0-9+/=\\s]+/gi, '[imagen/base64 omitida]');
+  s = s.replace(/\\r/g, '');
+  if (s.length <= maxChars) return s;
+  if (conservarExtremos) {
+    const mitad = Math.floor((maxChars - 100) / 2);
+    return s.slice(0, mitad) + '\\n\\n[CONTENIDO INTERMEDIO OMITIDO POR LÍMITE DE CONTEXTO]\\n\\n' + s.slice(-mitad);
+  }
+  return s.slice(0, maxChars) + '\\n[CONTENIDO RESTANTE OMITIDO POR LÍMITE DE CONTEXTO]';
+}
+
 async function groqChat({ messages=[], model='', system='' }) {
   if (!GROQ_KEY) return json({ error:'Sin GROQ_API_KEY' }, 500);
-  const msgs = system ? [{ role:'system', content:system }, ...messages] : messages;
+  if (!Array.isArray(messages)) return json({ error:'Formato de mensajes inválido.' }, 400);
+
+  // Presupuesto conservador: ~5.000 tokens de entrada como máximo estimado.
+  // Se conserva el mensaje más reciente y una porción breve del historial.
+  const cleanSystem = limitarTextoIA(system, 5000, true);
+  const cleanMessages = messages.slice(-8).map((m, i, arr) => {
+    const isLatest = i === arr.length - 1;
+    return {
+      ...m,
+      content: typeof m.content === 'string'
+        ? limitarTextoIA(m.content, isLatest ? 14000 : 1200, isLatest)
+        : limitarTextoIA(JSON.stringify(m.content ?? ''), isLatest ? 14000 : 1200, isLatest)
+    };
+  });
+  let budget = 20000;
+  const msgs = [];
+  if (cleanSystem) {
+    const content = limitarTextoIA(cleanSystem, Math.min(5000, budget));
+    msgs.push({ role:'system', content });
+    budget -= content.length;
+  }
+  for (let i = 0; i < cleanMessages.length; i++) {
+    if (budget <= 0) break;
+    const m = cleanMessages[i];
+    const content = limitarTextoIA(m.content, Math.min(m.content.length, budget), i === cleanMessages.length - 1);
+    if (content) msgs.push({ role:m.role || 'user', content });
+    budget -= content.length;
+  }
+
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method:'POST',
     headers:{ 'Content-Type':'application/json', Authorization:'Bearer '+GROQ_KEY },
-    body: JSON.stringify({ model: model || 'llama-3.3-70b-versatile', messages: msgs, max_tokens:1024 })
+    body: JSON.stringify({ model: model || 'llama-3.3-70b-versatile', messages: msgs, max_tokens:768 })
   });
   const d = await r.json();
+  if (!r.ok && (r.status === 413 || /request too large|tokens per minute|TPM/i.test(JSON.stringify(d)))) {
+    return json({ error:'El archivo o historial supera el límite temporal de Groq. Se redujo el contexto automáticamente; probá enviar una pregunta más específica.' }, 429);
+  }
   return json(d, r.status);
 }
 
