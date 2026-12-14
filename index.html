@@ -593,6 +593,20 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
         </label>
         <button class="sec-btn" type="button" onclick="pushPreviewSound()" style="width:100%;margin-top:.25rem">▶ Escuchar sonido</button>
         <p id="push-sound-status" role="status" aria-live="polite" style="font-size:.72rem;color:#6B7280;margin-top:.55rem">Podés escuchar una muestra antes de elegir.</p>
+        <div style="border-top:1px solid #F0F0F0;margin-top:.8rem;padding-top:.8rem">
+          <div style="font-size:.84rem;font-weight:700;color:#1A1A2E;margin-bottom:.35rem">📞 Sonido de las llamadas entrantes</div>
+          <p style="font-size:.75rem;color:#6B7280;margin-bottom:.6rem">Elegí por separado la melodía que sonará cuando recibas una llamada o videollamada.</p>
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:.5rem 0;font-size:.82rem">
+            <span>Sonido de llamada</span>
+            <select id="push-call-sound-choice" onchange="pushSavePreferences()" style="max-width:145px;padding:.45rem;border:1px solid #D1D5DB;border-radius:8px;background:#fff;color:#1A1A2E">
+              <option value="natural">Natural</option>
+              <option value="poop">Poop</option>
+              <option value="hello">Hello</option>
+            </select>
+          </label>
+          <button class="sec-btn" type="button" onclick="pushPreviewCallSound()" style="width:100%;margin-top:.25rem">▶ Escuchar tono de llamada</button>
+          <p id="push-call-sound-status" role="status" aria-live="polite" style="font-size:.72rem;color:#6B7280;margin-top:.55rem">Este sonido es independiente del sonido de mensajes.</p>
+        </div>
       </div>
       <div class="info-block">
         <h3>Importante</h3>
@@ -1285,6 +1299,29 @@ function pushPreviewSound(){
   var choice=document.getElementById('push-sound-choice'),status=document.getElementById('push-sound-status');
   pushPlaySound(choice?choice.value:'natural');
   if(status)status.textContent='Reproduciendo muestra: '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Natural')+'.';
+}
+function pushPreviewCallSound(){
+  var choice=document.getElementById('push-call-sound-choice'),status=document.getElementById('push-call-sound-status');
+  var sound=choice&&['natural','poop','hello'].indexOf(choice.value)>=0?choice.value:'natural';
+  var melodies={
+    natural:[784,988,1175,988,880,1047,1319,1047,784,988,1175,1397,1175,988,880,784],
+    poop:[392,330,262,220,294,247,196,165,392,330,262,220,294,247,196,165],
+    hello:[659,784,988,1319,988,1175,1568,1175,784,988,1175,1568,1319,1175,988,784]
+  };
+  try{
+    var ctx=_ringCtx||(_ringCtx=new (window.AudioContext||window.webkitAudioContext)());
+    if(ctx.state==='suspended')ctx.resume();
+    var t=ctx.currentTime;
+    melodies[sound].forEach(function(freq,i){
+      var start=t+i*.16,o=ctx.createOscillator(),g=ctx.createGain();
+      o.type=sound==='poop'?'triangle':'sine';o.frequency.setValueAtTime(freq,start);
+      if(sound==='poop')o.frequency.exponentialRampToValueAtTime(Math.max(75,freq*.72),start+.13);
+      g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(sound==='poop'?.15:.12,start+.02);
+      g.gain.exponentialRampToValueAtTime(.0001,start+.14);
+      o.connect(g);g.connect(ctx.destination);o.start(start);o.stop(start+.15);
+    });
+    if(status)status.textContent='Reproduciendo muestra del tono '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Natural')+'.';
+  }catch(e){if(status)status.textContent='No se pudo reproducir la muestra en este navegador.';}
 }
 function playMsgSound(){
   var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
@@ -3081,9 +3118,10 @@ function pushReadPreferences(){
     if(k==='soundEnabled'||k==='soundName') return;
     var el=document.getElementById('push-pref-'+k);if(el)el.checked=typeof prefs[k]==='boolean'?prefs[k]:true;
   });
-  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice');
+  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice'),callSoundChoice=document.getElementById('push-call-sound-choice');
   if(soundEnabled)soundEnabled.checked=typeof prefs.soundEnabled==='boolean'?prefs.soundEnabled:true;
   if(soundChoice)soundChoice.value=['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural';
+  if(callSoundChoice)callSoundChoice.value=['natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'natural';
   return prefs;
 }
 function pushCurrentPreferences(){
@@ -3092,9 +3130,10 @@ function pushCurrentPreferences(){
     if(k==='soundEnabled'||k==='soundName') return;
     var el=document.getElementById('push-pref-'+k);prefs[k]=el?!!el.checked:true;
   });
-  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice');
+  var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice'),callSoundChoice=document.getElementById('push-call-sound-choice');
   prefs.soundEnabled=soundEnabled?!!soundEnabled.checked:true;
   prefs.soundName=soundChoice&&['natural','poop','hello'].indexOf(soundChoice.value)>=0?soundChoice.value:'natural';
+  prefs.callSoundName=callSoundChoice&&['natural','poop','hello'].indexOf(callSoundChoice.value)>=0?callSoundChoice.value:'natural';
   return prefs;
 }
 function pushServerPreferences(prefs){
@@ -4717,7 +4756,7 @@ function ringStart(){
     if(_ringCtx.state === 'suspended') _ringCtx.resume();
     clearInterval(_ringIv);
     var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
-    var sound=['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural';
+    var sound=['natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'natural';
     var melodies={
       natural:[784,988,1175,988,880,1047,1319,1047,784,988,1175,1397,1175,988,880,784],
       poop:[392,330,262,220,294,247,196,165,392,330,262,220,294,247,196,165],
