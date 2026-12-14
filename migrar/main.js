@@ -1485,14 +1485,14 @@ async function convSetTitle({ token='', convId='', title='' }) {
 // no aportan contexto útil para analizar el código y se eliminan.
 function limitarTextoIA(value, maxChars, conservarExtremos=false) {
   let s = String(value ?? '');
-  s = s.replace(/data:[^;,]+;base64,[A-Za-z0-9+/=\\s]+/gi, '[imagen/base64 omitida]');
-  s = s.replace(/\\r/g, '');
+  s = s.replace(/data:[^;,]+;base64,[A-Za-z0-9+/=\s]+/gi, '[imagen/base64 omitida]');
+  s = s.replace(/\r/g, '');
   if (s.length <= maxChars) return s;
   if (conservarExtremos) {
     const mitad = Math.floor((maxChars - 100) / 2);
-    return s.slice(0, mitad) + '\\n\\n[CONTENIDO INTERMEDIO OMITIDO POR LÍMITE DE CONTEXTO]\\n\\n' + s.slice(-mitad);
+    return s.slice(0, mitad) + '\n\n[CONTENIDO INTERMEDIO OMITIDO POR LÍMITE DE CONTEXTO]\n\n' + s.slice(-mitad);
   }
-  return s.slice(0, maxChars) + '\\n[CONTENIDO RESTANTE OMITIDO POR LÍMITE DE CONTEXTO]';
+  return s.slice(0, maxChars) + '\n[CONTENIDO RESTANTE OMITIDO POR LÍMITE DE CONTEXTO]';
 }
 
 async function groqChat({ messages=[], model='', system='' }) {
