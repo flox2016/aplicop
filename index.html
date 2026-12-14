@@ -730,7 +730,7 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
   <div id="ia-hist" style="display:none;background:#fff;border-bottom:1px solid #E5E7EB;max-height:45vh;overflow:auto;padding:8px 12px;"></div>
   <div class="msgs" id="ia-msgs" style="background:#F0F4FF"></div>
   <div class="input-bar" style="background:#E8EDFF">
-    <label class="att-btn" title="Adjuntar archivo o imagen" style="cursor:pointer">📎<input type="file" accept="image/*,.pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json,.xml,.html,.css,.js,.ts,.py,.sql,.java,.c,.cpp,.h,.php,.rb,.go,.rs,.sh,.yaml,.yml,.toml,.log" style="display:none" onchange="iaAttach(event)"></label>
+    <label class="att-btn" title="Adjuntar archivo o imagen" style="cursor:pointer">📎<input type="file" accept="image/*,.pdf,.docx,.xlsx,.xls,.csv,.txt,.md,.json,.xml,.html,.css,.js,.ts,.py,.sql,.java,.c,.cpp,.h,.php,.rb,.go,.rs,.sh,.yaml,.yml,.toml,.log" style="display:none" onchange="iaAttach(event)"></label>
     <div id="ia-prev" style="display:none;align-items:center;gap:6px;"></div>
     <input type="text" id="ia-input" placeholder="Preguntá o pedí una imagen..." onkeydown="if(event.key===&#39;Enter&#39;)sendIA()">
     <button class="send-btn" style="background:#3A8FC7" onclick="sendIA()">➤</button>
@@ -2456,7 +2456,7 @@ function sendIA(){
   var input=document.getElementById('ia-input'),question=(input.value||'').trim(),img=_iaPending,file=_iaPendingFile;
   if(!question&&!img&&!file)return;
   if(question.length>1000)question=question.substring(0,1000);
-  var text=file?((question?question+'\\n\\n':'')+'Archivo adjunto: '+file.name+'\\nContenido extraído:\\n'+file.content.slice(0,18000)):question;
+  var text=file?((question?question+'\n\n':'')+'Archivo adjunto: '+file.name+'\nContenido extraído:\n'+file.content.slice(0,18000)):question;
   var displayText=question||(file?'📎 Archivo: '+file.name:'');
   var porVoz=_voiceAsk; _voiceAsk=false;
   var usid=newMsgId();
