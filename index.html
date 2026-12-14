@@ -2269,8 +2269,12 @@ function askGroqDirect(key,model,messages,simple){
     var e=new Error(err.message||('HTTP '+r.status)); e.status=r.status; e.code=err.code||''; throw e;
   });
 }
+function iaApiErrorMessage(value){
+  if(value&&typeof value==='object') return String(value.message||value.error_description||value.error||value.detail||value.code||'Error del servicio');
+  return String(value||'APLI-FN no devolvió respuesta');
+}
 function askEdge(model,messages){
-  return appwriteCall({action:'chat',model:model,messages:messages}).then(function(r){var t=replyOf(r.data);if(t)return t;throw new Error((r.data&&r.data.error)||'APLI-FN no devolvió respuesta');});
+  return appwriteCall({action:'chat',model:model,messages:messages}).then(function(r){var t=replyOf(r.data);if(t)return t;throw new Error(iaApiErrorMessage(r.data&&r.data.error||r.data&&r.data.message||'APLI-FN no devolvió respuesta'));});
 }
 // Prueba en orden: key del admin con el modelo elegido → key del admin con el modelo de respaldo → función de Appwrite
 function askAI(messages,visionOnly){
@@ -2299,7 +2303,7 @@ function askAI(messages,visionOnly){
 // CAPTURAS EN EL ASISTENTE + ACCIONES PERMITIDAS
 // ══════════════════════════════════════════════════════════════
 var _iaPending=null;
-var VISION_MODEL='qwen/qwen3.6-27b';
+var VISION_MODEL='qwen/qwen3.8-27b';
 function iaClearImg(){
   _iaPending=null;
   var p=document.getElementById('ia-prev'); p.style.display='none'; p.innerHTML='';
@@ -2315,6 +2319,15 @@ function iaAttach(e){
     p.style.display='flex';
   }).catch(function(){ toast('❌','No se pudo leer la imagen'); });
 }
+// Permite pegar capturas copiadas con Ctrl+V directamente en el campo de la IA.
+document.getElementById('ia-input').addEventListener('paste',function(ev){
+  var items=ev.clipboardData&&ev.clipboardData.items;if(!items)return;
+  for(var i=0;i<items.length;i++){
+    if(items[i].type&&items[i].type.indexOf('image/')===0){
+      var file=items[i].getAsFile();if(file){ev.preventDefault();iaAttach({target:{files:[file],value:''}});return;}
+    }
+  }
+});
 // Solo estas acciones puede pedir el bot. Cualquier otra se ignora.
 function irA(scr){ showPage('pg-app'); goScr(scr); }
 var IA_ACCIONES={
