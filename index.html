@@ -4665,27 +4665,44 @@ function callCleanup(){
 }
 
 // ── Tono de llamada entrante ──
+var _ringNodes=[];
 function ringStart(){
   try{
     _ringCtx = _ringCtx || new (window.AudioContext || window.webkitAudioContext)();
     if(_ringCtx.state === 'suspended') _ringCtx.resume();
-    var beep = function(){
-      var t = _ringCtx.currentTime;
-      [0, 0.22].forEach(function(d){
-        var o = _ringCtx.createOscillator(), g = _ringCtx.createGain();
-        o.type = 'sine'; o.frequency.value = d ? 660 : 880;
-        g.gain.setValueAtTime(0.0001, t+d);
-        g.gain.exponentialRampToValueAtTime(0.3, t+d+0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, t+d+0.18);
-        o.connect(g); g.connect(_ringCtx.destination);
-        o.start(t+d); o.stop(t+d+0.2);
-      });
-      if(navigator.vibrate) navigator.vibrate(300);
+    clearInterval(_ringIv);
+    var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
+    var sound=['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural';
+    var melodies={
+      natural:[784,988,1175,988,880,1047,1319,1047,784,988,1175,1397,1175,988,880,784],
+      poop:[392,330,262,220,294,247,196,165,392,330,262,220,294,247,196,165],
+      hello:[659,784,988,1319,988,1175,1568,1175,784,988,1175,1568,1319,1175,988,784]
     };
-    beep(); clearInterval(_ringIv); _ringIv = setInterval(beep, 1800);
-  }catch(e){}
+    var playCycle=function(){
+      if(!_incoming||!_ringCtx)return;
+      var t=_ringCtx.currentTime,notes=melodies[sound]||melodies.natural;
+      notes.forEach(function(freq,i){
+        var start=t+i*.38,o=_ringCtx.createOscillator(),g=_ringCtx.createGain();
+        o.type=sound==='poop'?'triangle':'sine';
+        o.frequency.setValueAtTime(freq,start);
+        if(sound==='poop')o.frequency.exponentialRampToValueAtTime(Math.max(75,freq*.72),start+.28);
+        g.gain.setValueAtTime(.0001,start);
+        g.gain.exponentialRampToValueAtTime(sound==='poop'?.17:.13,start+.025);
+        g.gain.exponentialRampToValueAtTime(.0001,start+.29);
+        o.connect(g);g.connect(_ringCtx.destination);o.start(start);o.stop(start+.31);
+        _ringNodes.push(o);
+      });
+      if(navigator.vibrate)navigator.vibrate([250,120,250]);
+    };
+    playCycle();
+    _ringIv=setInterval(playCycle,20000);
+  }catch(e){console.warn('[APLI COP] No se pudo iniciar el tono de llamada:',e);}
 }
-function ringStop(){ clearInterval(_ringIv); _ringIv = null; }
+function ringStop(){
+  clearInterval(_ringIv);_ringIv=null;
+  _ringNodes.forEach(function(o){try{o.stop();}catch(e){}});
+  _ringNodes=[];
+}
 
 // ── Botones de llamada (no aparecen en soporte) ──
 function updCallBtns(){
