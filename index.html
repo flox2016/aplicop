@@ -730,7 +730,7 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
   <div id="ia-hist" style="display:none;background:#fff;border-bottom:1px solid #E5E7EB;max-height:45vh;overflow:auto;padding:8px 12px;"></div>
   <div class="msgs" id="ia-msgs" style="background:#F0F4FF"></div>
   <div class="input-bar" style="background:#E8EDFF">
-    <label class="att-btn" title="Adjuntar captura" style="cursor:pointer">📷<input type="file" accept="image/*" style="display:none" onchange="iaAttach(event)"></label>
+    <label class="att-btn" title="Adjuntar archivo o imagen" style="cursor:pointer">📎<input type="file" accept="image/*,.pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.md,.json,.xml,.html,.css,.js,.ts,.py,.sql,.java,.c,.cpp,.h,.php,.rb,.go,.rs,.sh,.yaml,.yml,.toml,.log" style="display:none" onchange="iaAttach(event)"></label>
     <div id="ia-prev" style="display:none;align-items:center;gap:6px;"></div>
     <input type="text" id="ia-input" placeholder="Preguntá o pedí una imagen..." onkeydown="if(event.key===&#39;Enter&#39;)sendIA()">
     <button class="send-btn" style="background:#3A8FC7" onclick="sendIA()">➤</button>
@@ -2304,28 +2304,68 @@ function askAI(messages,visionOnly){
 // ══════════════════════════════════════════════════════════════
 var _iaPending=null;
 var VISION_MODEL='qwen/qwen3.8-27b';
+var _iaPendingFile=null;
 function iaClearImg(){
-  _iaPending=null;
-  var p=document.getElementById('ia-prev'); p.style.display='none'; p.innerHTML='';
+  _iaPending=null;_iaPendingFile=null;
+  var p=document.getElementById('ia-prev');p.style.display='none';p.innerHTML='';
+}
+function iaLoadScript(src,globalName){
+  if(window[globalName])return Promise.resolve(window[globalName]);
+  if(window.__iaScriptLoads&&window.__iaScriptLoads[src])return window.__iaScriptLoads[src];
+  window.__iaScriptLoads=window.__iaScriptLoads||{};
+  window.__iaScriptLoads[src]=new Promise(function(resolve,reject){
+    var s=document.createElement('script');s.src=src;s.onload=function(){window[globalName]?resolve(window[globalName]):reject(new Error('No se pudo cargar el lector de archivos'));};
+    s.onerror=function(){reject(new Error('No se pudo cargar el lector de archivos'));};document.head.appendChild(s);
+  });
+  return window.__iaScriptLoads[src];
+}
+function iaReadFile(file){
+  var name=String(file.name||'archivo').toLowerCase(),type=String(file.type||'').toLowerCase();
+  if(file.size>3*1024*1024)return Promise.reject(new Error('El archivo supera el límite de 3 MB.'));
+  if(type.indexOf('image/')===0)return Promise.reject(new Error('La imagen se procesa por separado.'));
+  if(/\.(pdf)$/.test(name)||type==='application/pdf'){
+    return iaLoadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js','pdfjsLib').then(function(pdf){
+      pdf.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      return file.arrayBuffer().then(function(buf){return pdf.getDocument({data:new Uint8Array(buf)}).promise;}).then(async function(doc){
+        var pages=[];for(var n=1;n<=Math.min(doc.numPages,40);n++){var page=await doc.getPage(n),content=await page.getTextContent();pages.push(content.items.map(function(x){return x.str;}).join(' '));}
+        return pages.join('\n').slice(0,50000);
+      });
+    });
+  }
+  if(/\.(docx)$/.test(name)||type.indexOf('wordprocessingml')>=0){
+    return iaLoadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js','mammoth').then(function(m){return file.arrayBuffer().then(function(buf){return m.extractRawText({arrayBuffer:buf});}).then(function(r){return String(r.value||'').slice(0,50000);});});
+  }
+  if(/\.(xlsx|xls)$/.test(name)||type.indexOf('spreadsheet')>=0||type.indexOf('excel')>=0){
+    return iaLoadScript('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js','XLSX').then(function(x){return file.arrayBuffer().then(function(buf){var wb=x.read(buf,{type:'array'});return wb.SheetNames.map(function(n){return 'HOJA: '+n+'\n'+x.utils.sheet_to_csv(wb.Sheets[n]);}).join('\n\n').slice(0,50000);});});
+  }
+  var textLike=/\.(txt|csv|tsv|md|json|xml|html|htm|css|js|mjs|ts|tsx|jsx|py|sql|java|c|cpp|h|hpp|php|rb|go|rs|sh|bash|yaml|yml|toml|ini|log|svg|java|kt|swift|ipynb)$/.test(name)||/^text\//.test(type)||/json|javascript|xml/.test(type);
+  if(!textLike)return Promise.reject(new Error('Formato no compatible. Usá PDF, Word, Excel, CSV, TXT, código o una imagen.'));
+  return file.text().then(function(t){return String(t||'').slice(0,50000);});
 }
 function iaAttach(e){
-  var f=e.target.files&&e.target.files[0]; e.target.value='';
-  if(!f) return;
-  if(!/^image\//.test(f.type)){ toast('⚠️','Solo podés mandar imágenes'); return; }
-  compressImage(f,1024,0.75).then(function(d){
-    _iaPending=d;
+  var f=e.target.files&&e.target.files[0];if(e.target)e.target.value='';if(!f)return;
+  if(/^image\//.test(f.type)){
+    _iaPendingFile=null;
+    compressImage(f,1024,0.75).then(function(d){
+      _iaPending=d;var p=document.getElementById('ia-prev');
+      p.innerHTML='<img src="'+d+'" style="width:36px;height:36px;object-fit:cover;border-radius:6px"><span style="font-size:.78rem">Imagen lista</span><span onclick="iaClearImg()" style="cursor:pointer;color:#DC2626;font-weight:700">✕</span>';p.style.display='flex';
+    }).catch(function(){toast('❌','No se pudo leer la imagen');});return;
+  }
+  _iaPending=null;
+  toast('📄','Leyendo '+f.name+'…');
+  iaReadFile(f).then(function(content){
+    if(!content.trim())throw new Error('No se encontró texto para leer en el archivo.');
+    _iaPendingFile={name:f.name,type:f.type||'archivo',content:content};
     var p=document.getElementById('ia-prev');
-    p.innerHTML='<img src="'+d+'" style="width:36px;height:36px;object-fit:cover;border-radius:6px"><span onclick="iaClearImg()" style="cursor:pointer;color:#DC2626;font-weight:700">✕</span>';
-    p.style.display='flex';
-  }).catch(function(){ toast('❌','No se pudo leer la imagen'); });
+    p.innerHTML='<span style="font-size:1.25rem">📄</span><span style="font-size:.76rem;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(f.name)+'</span><span onclick="iaClearImg()" style="cursor:pointer;color:#DC2626;font-weight:700">✕</span>';
+    p.style.display='flex';toast('✅','Archivo listo para enviar');
+  }).catch(function(err){toast('❌',err.message||'No se pudo leer el archivo');});
 }
 // Permite pegar capturas copiadas con Ctrl+V directamente en el campo de la IA.
 document.getElementById('ia-input').addEventListener('paste',function(ev){
   var items=ev.clipboardData&&ev.clipboardData.items;if(!items)return;
-  for(var i=0;i<items.length;i++){
-    if(items[i].type&&items[i].type.indexOf('image/')===0){
-      var file=items[i].getAsFile();if(file){ev.preventDefault();iaAttach({target:{files:[file],value:''}});return;}
-    }
+  for(var i=0;i<items.length;i++)if(items[i].type&&items[i].type.indexOf('image/')===0){
+    var file=items[i].getAsFile();if(file){ev.preventDefault();iaAttach({target:{files:[file],value:''}});return;}
   }
 });
 // Solo estas acciones puede pedir el bot. Cualquier otra se ignora.
@@ -2413,13 +2453,14 @@ function iaRunAccion(nombre){
 }
 
 function sendIA(){
-  var input=document.getElementById('ia-input');var text=(input.value||'').trim();var img=_iaPending;if(!text&&!img)return;
+  var input=document.getElementById('ia-input');var text=(input.value||'').trim();var img=_iaPending,file=_iaPendingFile;if(!text&&!img&&!file)return;
+  if(file)text=(text?text+'\n\n':'')+'Archivo adjunto: '+file.name+'\nContenido extraído:\n'+file.content;
   if(text.length>1000) text=text.substring(0,1000);
   var porVoz=_voiceAsk; _voiceAsk=false;
   var usid=newMsgId();
-  _iaMsgs.push({from:'user',text:text,img:img||null,time:nowT(),sid:usid});input.value='';
-  iaGuardar('user',iaTag(usid,img?iaConImagen(text,img):(text||'[imagen]')),(_iaConvId?null:text),'⟦i:'+usid+'⟧'+(text||'[imagen]'));
-  if(img) iaClearImg();
+  _iaMsgs.push({from:'user',text:text,img:img||null,fileName:file?file.name:null,time:nowT(),sid:usid});input.value='';
+  iaGuardar('user',iaTag(usid,img?iaConImagen(text,img):(text|| (file?'[archivo: '+file.name+']':'[imagen]'))),(_iaConvId?null:text),'⟦i:'+usid+'⟧'+(text||(file?'[archivo: '+file.name+']':'[imagen]')));
+  if(img||file) iaClearImg();
   if(!img&&isImgRequest(text)){
     var prompt=extractImgPrompt(text);
     var lid='img'+(++_iaSeq);
@@ -2497,8 +2538,9 @@ function sendIA(){
     });
   }).catch(function(e){
     _iaMsgs=_iaMsgs.filter(function(m){return m.id!==tid;});
+    var detalle= e&&e.message ? String(e.message) : (e?String(e):'Error desconocido');
     var msg=(e&&e.status===429)?'El asistente recibió muchas preguntas seguidas. Esperá un minuto y probá de nuevo 🙏'
-      :'El asistente no está disponible en este momento 😕 Probá de nuevo en un rato o escribile a APLI COP Soporte.'+(img?' (Detalle: '+((e&&e.message)||'desconocido')+')':'');
+      :'El asistente no está disponible en este momento 😕 Probá de nuevo en un rato o escribile a APLI COP Soporte.'+((img||file)?' (Detalle: '+detalle+')':'');
     // Los errores se muestran en el chat pero NO se leen en voz alta
     _iaMsgs.push({from:'ia',text:msg,time:nowT(),error:true});
     if(porVoz) toast('🤖','El asistente no pudo responder');
