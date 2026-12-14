@@ -586,9 +586,10 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
         <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:.75rem 0;font-size:.82rem">
           <span>Elegir sonido</span>
           <select id="push-sound-choice" onchange="pushSavePreferences()" style="max-width:145px;padding:.45rem;border:1px solid #D1D5DB;border-radius:8px;background:#fff;color:#1A1A2E">
-            <option value="natural">Natural</option>
-            <option value="poop">Poop</option>
-            <option value="hello">Hello</option>
+            <option value="freddy">🐻 Freddy - Campana oscura</option>
+            <option value="musicbox">🎼 Caja musical</option>
+            <option value="arcade">🕹️ Arcade animatrónico</option>
+            <option value="piano">🎹 Piano digital</option>
           </select>
         </label>
         <button class="sec-btn" type="button" onclick="pushPreviewSound()" style="width:100%;margin-top:.25rem">▶ Escuchar sonido</button>
@@ -599,9 +600,10 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
           <label style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:.5rem 0;font-size:.82rem">
             <span>Sonido de llamada</span>
             <select id="push-call-sound-choice" onchange="pushSavePreferences()" style="max-width:145px;padding:.45rem;border:1px solid #D1D5DB;border-radius:8px;background:#fff;color:#1A1A2E">
-              <option value="natural">Natural</option>
-              <option value="poop">Poop</option>
-              <option value="hello">Hello</option>
+              <option value="freddy">🐻 Freddy - Campana oscura</option>
+              <option value="musicbox">🎼 Caja musical</option>
+              <option value="arcade">🕹️ Arcade animatrónico</option>
+              <option value="piano">🎹 Piano digital</option>
             </select>
           </label>
           <button class="sec-btn" type="button" onclick="pushPreviewCallSound()" style="width:100%;margin-top:.25rem">▶ Escuchar tono de llamada</button>
@@ -1273,60 +1275,67 @@ function otherOf(key){var p=key.split('|');return p[0]===CU.email?p[1]:p[0];}
 // AVISO DE MENSAJE NUEVO (sonido generado, banner y notificación del sistema)
 // ══════════════════════════════════════════════════════════════
 var _audioCtx=null, _bannerTimer=null, _bannerWho=null;
+// Tonos musicales originales: campana, piano digital y sintetizador arcade.
+function apliPlayTone(ctx,preset,freq,start,duration){
+  var master=ctx.createGain(),filter=ctx.createBiquadFilter();
+  var end=start+duration;
+  filter.type='lowpass';filter.frequency.setValueAtTime(preset==='arcade'?4200:2600,start);
+  master.gain.setValueAtTime(.0001,start);
+  master.gain.exponentialRampToValueAtTime(preset==='freddy'?.19:.14,start+.025);
+  master.gain.exponentialRampToValueAtTime(.0001,end);
+  filter.connect(master);master.connect(ctx.destination);
+  var specs=preset==='freddy'?[['sine',1,.75],['triangle',2,.22],['sine',3,.12]]:
+    preset==='arcade'?[['square',1,.42],['sawtooth',1.5,.12]]:
+    preset==='piano'?[['triangle',1,.72],['sine',2,.22],['sine',3,.08]]:
+    [['triangle',1,.62],['sine',2,.32],['sine',4,.12]];
+  specs.forEach(function(spec){
+    var o=ctx.createOscillator(),g=ctx.createGain();
+    o.type=spec[0];o.frequency.setValueAtTime(freq*spec[1],start);
+    g.gain.value=spec[2];o.connect(g);g.connect(filter);o.start(start);o.stop(end+.025);
+  });
+}
+function apliSoundMelody(name){
+  var melodies={
+    freddy:[523,659,784,659,587,698,880,698,523,659,784,988],
+    musicbox:[784,988,1175,988,880,1047,1319,1175,988,784,659,784],
+    arcade:[392,523,659,784,659,523,440,587,784,988,784,587],
+    piano:[523,659,784,1047,784,659,587,698,880,1175,880,698],
+    natural:[784,988,1175],hello:[659,784,988,784],poop:[392,330,262,220]
+  };
+  return melodies[name]||melodies.freddy;
+}
+function apliPlayMelody(ctx,name,notes,spacing,duration){
+  var t=ctx.currentTime;
+  notes.forEach(function(freq,i){apliPlayTone(ctx,name,freq,t+i*spacing,duration);});
+}
 function pushPlaySound(name){
   try{
-    if(!_audioCtx) _audioCtx=new (window.AudioContext||window.webkitAudioContext)();
-    if(_audioCtx.state==='suspended') _audioCtx.resume();
-    var t=_audioCtx.currentTime;
-    if(name==='poop'){
-      var o=_audioCtx.createOscillator(),g=_audioCtx.createGain();
-      o.type='triangle';o.frequency.setValueAtTime(420,t);o.frequency.exponentialRampToValueAtTime(145,t+.38);
-      g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.20,t+.025);g.gain.exponentialRampToValueAtTime(.0001,t+.42);
-      o.connect(g);g.connect(_audioCtx.destination);o.start(t);o.stop(t+.44);
-    }else{
-      var notes=name==='hello'?[659,784,988,784]:[784,988,1175];
-      notes.forEach(function(freq,i){
-        var start=t+i*(name==='hello'?.14:.17),o=_audioCtx.createOscillator(),g=_audioCtx.createGain();
-        o.type='sine';o.frequency.value=freq;
-        g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(name==='hello'?.16:.13,start+.025);
-        g.gain.exponentialRampToValueAtTime(.0001,start+.22);
-        o.connect(g);g.connect(_audioCtx.destination);o.start(start);o.stop(start+.24);
-      });
-    }
+    if(!_audioCtx)_audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    if(_audioCtx.state==='suspended')_audioCtx.resume();
+    apliPlayMelody(_audioCtx,name,apliSoundMelody(name).slice(0,4),.13,.34);
   }catch(e){console.warn('[APLI COP] No se pudo reproducir el sonido:',e);}
 }
 function pushPreviewSound(){
   var choice=document.getElementById('push-sound-choice'),status=document.getElementById('push-sound-status');
-  pushPlaySound(choice?choice.value:'natural');
-  if(status)status.textContent='Reproduciendo muestra: '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Natural')+'.';
+  var sound=choice?choice.value:'freddy';
+  pushPlaySound(sound);
+  if(status)status.textContent='Reproduciendo muestra: '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Freddy').'.';
 }
 function pushPreviewCallSound(){
   var choice=document.getElementById('push-call-sound-choice'),status=document.getElementById('push-call-sound-status');
-  var sound=choice&&['natural','poop','hello'].indexOf(choice.value)>=0?choice.value:'natural';
-  var melodies={
-    natural:[784,988,1175,988,880,1047,1319,1047,784,988,1175,1397,1175,988,880,784],
-    poop:[392,330,262,220,294,247,196,165,392,330,262,220,294,247,196,165],
-    hello:[659,784,988,1319,988,1175,1568,1175,784,988,1175,1568,1319,1175,988,784]
-  };
+  var sound=choice&&['freddy','musicbox','arcade','piano'].indexOf(choice.value)>=0?choice.value:'freddy';
   try{
     var ctx=_ringCtx||(_ringCtx=new (window.AudioContext||window.webkitAudioContext)());
     if(ctx.state==='suspended')ctx.resume();
-    var t=ctx.currentTime;
-    melodies[sound].forEach(function(freq,i){
-      var start=t+i*.16,o=ctx.createOscillator(),g=ctx.createGain();
-      o.type=sound==='poop'?'triangle':'sine';o.frequency.setValueAtTime(freq,start);
-      if(sound==='poop')o.frequency.exponentialRampToValueAtTime(Math.max(75,freq*.72),start+.13);
-      g.gain.setValueAtTime(.0001,start);g.gain.exponentialRampToValueAtTime(sound==='poop'?.15:.12,start+.02);
-      g.gain.exponentialRampToValueAtTime(.0001,start+.14);
-      o.connect(g);g.connect(ctx.destination);o.start(start);o.stop(start+.15);
-    });
-    if(status)status.textContent='Reproduciendo muestra del tono '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Natural')+'.';
+    apliPlayMelody(ctx,sound,apliSoundMelody(sound),.19,.42);
+    if(status)status.textContent='Reproduciendo muestra del tono '+(choice&&choice.options[choice.selectedIndex]?choice.options[choice.selectedIndex].text:'Freddy')+'.';
   }catch(e){if(status)status.textContent='No se pudo reproducir la muestra en este navegador.';}
 }
+
 function playMsgSound(){
   var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
   if(prefs.soundEnabled===false)return;
-  pushPlaySound(['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural');
+  pushPlaySound(['freddy','musicbox','arcade','piano','natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'freddy');
 }
 function msgPreview(last){
   if(last.del) return '🚫 Mensaje eliminado';
@@ -3121,7 +3130,7 @@ function pushReadPreferences(){
   var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice'),callSoundChoice=document.getElementById('push-call-sound-choice');
   if(soundEnabled)soundEnabled.checked=typeof prefs.soundEnabled==='boolean'?prefs.soundEnabled:true;
   if(soundChoice)soundChoice.value=['natural','poop','hello'].indexOf(prefs.soundName)>=0?prefs.soundName:'natural';
-  if(callSoundChoice)callSoundChoice.value=['natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'natural';
+  if(callSoundChoice)callSoundChoice.value=['freddy','musicbox','arcade','piano','natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'freddy';
   return prefs;
 }
 function pushCurrentPreferences(){
@@ -3132,8 +3141,8 @@ function pushCurrentPreferences(){
   });
   var soundEnabled=document.getElementById('push-sound-enabled'),soundChoice=document.getElementById('push-sound-choice'),callSoundChoice=document.getElementById('push-call-sound-choice');
   prefs.soundEnabled=soundEnabled?!!soundEnabled.checked:true;
-  prefs.soundName=soundChoice&&['natural','poop','hello'].indexOf(soundChoice.value)>=0?soundChoice.value:'natural';
-  prefs.callSoundName=callSoundChoice&&['natural','poop','hello'].indexOf(callSoundChoice.value)>=0?callSoundChoice.value:'natural';
+  prefs.soundName=soundChoice&&['freddy','musicbox','arcade','piano'].indexOf(soundChoice.value)>=0?soundChoice.value:'freddy';
+  prefs.callSoundName=callSoundChoice&&['freddy','musicbox','arcade','piano'].indexOf(callSoundChoice.value)>=0?callSoundChoice.value:'freddy';
   return prefs;
 }
 function pushServerPreferences(prefs){
@@ -4752,30 +4761,14 @@ function callCleanup(){
 var _ringNodes=[];
 function ringStart(){
   try{
-    _ringCtx = _ringCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if(_ringCtx.state === 'suspended') _ringCtx.resume();
+    _ringCtx=_ringCtx||(new (window.AudioContext||window.webkitAudioContext)());
+    if(_ringCtx.state==='suspended')_ringCtx.resume();
     clearInterval(_ringIv);
     var prefs={};try{prefs=JSON.parse(localStorage.getItem(pushPreferencesKey())||'{}')||{};}catch(e){}
-    var sound=['natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'natural';
-    var melodies={
-      natural:[784,988,1175,988,880,1047,1319,1047,784,988,1175,1397,1175,988,880,784],
-      poop:[392,330,262,220,294,247,196,165,392,330,262,220,294,247,196,165],
-      hello:[659,784,988,1319,988,1175,1568,1175,784,988,1175,1568,1319,1175,988,784]
-    };
+    var sound=['freddy','musicbox','arcade','piano','natural','poop','hello'].indexOf(prefs.callSoundName)>=0?prefs.callSoundName:'freddy';
     var playCycle=function(){
       if(!_incoming||!_ringCtx)return;
-      var t=_ringCtx.currentTime,notes=melodies[sound]||melodies.natural;
-      notes.forEach(function(freq,i){
-        var start=t+i*.38,o=_ringCtx.createOscillator(),g=_ringCtx.createGain();
-        o.type=sound==='poop'?'triangle':'sine';
-        o.frequency.setValueAtTime(freq,start);
-        if(sound==='poop')o.frequency.exponentialRampToValueAtTime(Math.max(75,freq*.72),start+.28);
-        g.gain.setValueAtTime(.0001,start);
-        g.gain.exponentialRampToValueAtTime(sound==='poop'?.17:.13,start+.025);
-        g.gain.exponentialRampToValueAtTime(.0001,start+.29);
-        o.connect(g);g.connect(_ringCtx.destination);o.start(start);o.stop(start+.31);
-        _ringNodes.push(o);
-      });
+      apliPlayMelody(_ringCtx,sound,apliSoundMelody(sound),.38,.68);
       if(navigator.vibrate)navigator.vibrate([250,120,250]);
     };
     playCycle();
