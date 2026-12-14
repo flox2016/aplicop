@@ -2453,16 +2453,18 @@ function iaRunAccion(nombre){
 }
 
 function sendIA(){
-  var input=document.getElementById('ia-input');var text=(input.value||'').trim();var img=_iaPending,file=_iaPendingFile;if(!text&&!img&&!file)return;
-  if(file)text=(text?text+'\n\n':'')+'Archivo adjunto: '+file.name+'\nContenido extraído:\n'+file.content;
-  if(text.length>1000) text=text.substring(0,1000);
+  var input=document.getElementById('ia-input'),question=(input.value||'').trim(),img=_iaPending,file=_iaPendingFile;
+  if(!question&&!img&&!file)return;
+  if(question.length>1000)question=question.substring(0,1000);
+  var text=file?((question?question+'\\n\\n':'')+'Archivo adjunto: '+file.name+'\\nContenido extraído:\\n'+file.content.slice(0,18000)):question;
+  var displayText=question||(file?'📎 Archivo: '+file.name:'');
   var porVoz=_voiceAsk; _voiceAsk=false;
   var usid=newMsgId();
-  _iaMsgs.push({from:'user',text:text,img:img||null,fileName:file?file.name:null,time:nowT(),sid:usid});input.value='';
-  iaGuardar('user',iaTag(usid,img?iaConImagen(text,img):(text|| (file?'[archivo: '+file.name+']':'[imagen]'))),(_iaConvId?null:text),'⟦i:'+usid+'⟧'+(text||(file?'[archivo: '+file.name+']':'[imagen]')));
+  _iaMsgs.push({from:'user',text:displayText,img:img||null,fileName:file?file.name:null,time:nowT(),sid:usid});input.value='';
+  iaGuardar('user',iaTag(usid,img?iaConImagen(displayText,img):(text||'[archivo]')),(_iaConvId?null:text),'⟦i:'+usid+'⟧'+(text||displayText||'[imagen]'));
   if(img||file) iaClearImg();
-  if(!img&&isImgRequest(text)){
-    var prompt=extractImgPrompt(text);
+  if(!img&&!file&&isImgRequest(question)){
+    var prompt=extractImgPrompt(question);
     var lid='img'+(++_iaSeq);
     _iaMsgs.push({id:lid,from:'ia',type:'image_loading',prompt:prompt,time:nowT()});
     renderIA();generateImage(prompt,lid);return;
@@ -2471,6 +2473,7 @@ function sendIA(){
   _iaMsgs.push({id:tid,from:'ia',text:'',time:nowT(),typing:true});
   renderIA();
   var history=_iaMsgs.filter(function(m){return !m.typing&&m.from!=='ad'&&!m.type&&!m.html&&!m.error;}).slice(-10).map(function(m){return{role:m.from==='user'?'user':'assistant',content:String(m.text||'')};});
+  if(file){var fileUser=history[history.length-1];if(fileUser&&fileUser.role==='user')fileUser.content=text;}
   if(img){
     var lastU=history[history.length-1];
     lastU.content=[{type:'text',text:lastU.content||'Mirá esta captura y ayudame.'},{type:'image_url',image_url:{url:img}}];
