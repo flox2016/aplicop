@@ -301,6 +301,7 @@ async function handleRequest({ req }) {
       // ───── administración APLI COP ─────
       case 'admin_login': return await adminLogin(body);
       case 'admin_data':  return await adminData(body);
+      case 'admin_user_delete': return await adminUserDelete(body);
       case 'admin_chat_add': return await adminChatAdd(body);
       case 'user_data': return await userData(body);
       case 'user_chat_add': return await userChatAdd(body);
@@ -841,6 +842,53 @@ async function adminData({ token='', table='', op='select', data={}, filters=[],
     return json({ data:changed.map(d => ({ ...d, id:d.$id })), total:targets.length });
   }
   return json({ data:null, total:0, error:'Operación no permitida.' }, 400);
+}
+
+// Borrado completo de una cuenta desde el panel. Solo una sesión admin válida puede ejecutarlo.
+async function adminUserDelete({ token='', email='', deleteChat=true, deletePedidos=false }) {
+  const admin = await requireAdmin(token);
+  if (!admin) return json({ error:'Sesión de administrador inválida.' }, 401);
+  const targetEmail = String(email || '').trim().toLowerCase();
+  if (!targetEmail || !targetEmail.includes('@')) return json({ error:'Correo de usuario inválido.' }, 400);
+  if (targetEmail === ADMIN_EMAIL || targetEmail === admin.email) {
+    return json({ error:'No se puede borrar la cuenta administradora desde este panel.' }, 403);
+  }
+
+  const db = mkDB();
+  const userRows = await listAllDocuments(db, T.usuarios, [Query.equal('email', targetEmail)], 10);
+  if (!userRows.length) return json({ error:'No se encontró la cuenta en usuarios.' }, 404);
+
+  const profileRows = await listAllDocuments(db, T.perfiles, [Query.equal('email', targetEmail)], 500);
+  const presenceRows = await listAllDocuments(db, T.presencia, [Query.equal('email', targetEmail)], 500);
+  const chatKey = [ '__admin__', targetEmail ].sort().join('|');
+  const chatRows = deleteChat
+    ? await listAllDocuments(db, T.conversaciones_chat, [Query.equal('llave', chatKey)], 500)
+    : [];
+  const orderRows = deletePedidos
+    ? await listAllDocuments(db, T.pedidos, [Query.equal('owner_email', targetEmail)], 500)
+    : [];
+
+  // Se eliminan primero los datos asociados y la cuenta al final. La foto de perfil
+  // forma parte del documento perfiles; al borrar ese documento también se elimina.
+  for (const row of [...profileRows, ...presenceRows, ...chatRows, ...orderRows]) {
+    const collection = profileRows.includes(row) ? T.perfiles
+      : presenceRows.includes(row) ? T.presencia
+      : chatRows.includes(row) ? T.conversaciones_chat : T.pedidos;
+    await db.deleteDocument(DB_ID, collection, row.$id);
+  }
+  for (const row of userRows) await db.deleteDocument(DB_ID, T.usuarios, row.$id);
+
+  return json({
+    ok:true,
+    email:targetEmail,
+    deleted:{
+      usuarios:userRows.length,
+      perfiles:profileRows.length,
+      presencia:presenceRows.length,
+      chats:chatRows.length,
+      pedidos:orderRows.length
+    }
+  });
 }
 
 // Agrega un mensaje sin reemplazar los mensajes anteriores de la conversación.
