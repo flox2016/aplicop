@@ -870,12 +870,10 @@ async function adminUserDelete({ token='', email='', deleteChat=true, deletePedi
 
   // Se eliminan primero los datos asociados y la cuenta al final. La foto de perfil
   // forma parte del documento perfiles; al borrar ese documento también se elimina.
-  for (const row of [...profileRows, ...presenceRows, ...chatRows, ...orderRows]) {
-    const collection = profileRows.includes(row) ? T.perfiles
-      : presenceRows.includes(row) ? T.presencia
-      : chatRows.includes(row) ? T.conversaciones_chat : T.pedidos;
-    await db.deleteDocument(DB_ID, collection, row.$id);
-  }
+  for (const row of profileRows) await db.deleteDocument(DB_ID, T.perfiles, row.$id);
+  for (const row of presenceRows) await db.deleteDocument(DB_ID, T.presencia, row.$id);
+  for (const row of chatRows) await db.deleteDocument(DB_ID, T.conversaciones_chat, row.$id);
+  for (const row of orderRows) await db.deleteDocument(DB_ID, T.pedidos, row.$id);
   for (const row of userRows) await db.deleteDocument(DB_ID, T.usuarios, row.$id);
 
   return json({
