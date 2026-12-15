@@ -1725,31 +1725,25 @@ function askDeleteUser(email){
   document.getElementById('del-user-ov').style.display='flex';
 }
 function closeDeleteUser(){document.getElementById('del-user-ov').style.display='none';_delEmail=null;}
-function doDeleteUser(){
-  var email=_delEmail; if(!email) return;
+async function doDeleteUser(){
+  var email=String(_delEmail||'').trim().toLowerCase(); if(!email) return;
   var ok=document.getElementById('du-ok'), er=document.getElementById('du-err');
   var delChat=document.getElementById('du-chat').checked, delPeds=document.getElementById('du-peds').checked;
-  ok.disabled=true; er.textContent='';
-  var fail=function(t){er.textContent=t;ok.disabled=false;};
-  SB.from(T_USERS).delete().eq(_userCol||'email',email).select().then(function(r){
-    if(r.error){fail('No se pudo borrar: '+errDB(r.error));return;}
-    if(!(r.data&&r.data.length)){fail('La base no borró nada (puede ser un permiso). Revisá las políticas de la tabla usuarios.');return;}
-    var extra=[
-      SB.from(T_PRES).delete().eq('email',email),
-      SB.from('perfiles').delete().eq('email',email)
-    ];
-    if(delChat) extra.push(SB.from(T_CHATS).delete().eq('llave',getChatKey(ADMIN,email)));
-    if(delPeds) extra.push(SB.from(T_PEDS).delete().eq('owner_email',email));
-    Promise.all(extra.map(function(p){return p.then(function(){return null;},function(){return null;});})).then(function(){
-      delete _users[email]; delete _chats[email]; delete _presence[email];
-      if(currentChatUser===email) currentChatUser=null;
-      if(delPeds) _peds=_peds.filter(function(p){return p._owner!==email;});
-      _usersTotal=Math.max(0,_usersTotal-1);
-      closeDeleteUser();
-      renderDash(); renderUsersTableNow(); renderChatUsers(); renderPeds(); renderBadges();
-      toast('🗑️','Usuario borrado: '+email);
-    });
-  });
+  ok.disabled=true; er.textContent='Borrando cuenta…';
+  try{
+    var r=await adminCall({action:'admin_user_delete',token:_adminToken,email:email,deleteChat:delChat,deletePedidos:delPeds});
+    if(r.error) throw new Error(r.error.message||'No se pudo completar el borrado.');
+    delete _users[email]; delete _chats[email]; delete _presence[email];
+    if(currentChatUser===email) currentChatUser=null;
+    if(delPeds) _peds=_peds.filter(function(p){return p._owner!==email;});
+    _usersTotal=Math.max(0,_usersTotal-1);
+    closeDeleteUser();
+    renderDash(); renderUsersTableNow(); renderChatUsers(); renderPeds(); renderBadges();
+    toast('🗑️','Usuario borrado: '+email);
+  }catch(e){
+    er.textContent='No se pudo borrar: '+(e&&e.message?e.message:'Error desconocido');
+    ok.disabled=false;
+  }
 }
 
 // ══════════════════════════════════════════════════════════════
