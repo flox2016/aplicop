@@ -997,7 +997,7 @@ function goScr(name){
   if(map[name]!==undefined&&items[map[name]])items[map[name]].classList.add('on');
   if(name==='pedidos'){renderPedidos();loadPedidos();}
   if(name==='chat') renderContacts();
-  if(name==='cfg'){document.getElementById('cfg-name').textContent=CU?CU.name:'';document.getElementById('cfg-email').textContent=CU?CU.email:'';}
+  if(name==='cfg'){document.getElementById('cfg-name').textContent=CU?CU.name:'';document.getElementById('cfg-email').textContent=CU?CU.email:'';;avRefreshUI();}
   if(name==='notifs') renderNotifs();
   if(name==='cfg-voz') syncVoiceUI();
   if(name==='cfg-apps') oaLoad();
