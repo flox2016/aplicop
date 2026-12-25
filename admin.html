@@ -214,6 +214,18 @@ body{font-family:Poppins,sans-serif;background:#0D0D0D;color:#fff;min-height:100
 .arr-r{font-size:.74rem;color:#9CA3AF;line-height:1.45;margin-bottom:6px;word-break:break-word}
 .arr-r div{color:#fff;font-size:.82rem;margin-top:2px}
 .arr-m{font-size:.68rem;color:#6B7280}
+
+/* APLI COP Admin · iconos y movimiento */
+.nl-ico{display:flex;align-items:center;justify-content:center;color:#AAB5C4}
+.nl-ico .ac-svg-icon{width:19px;height:19px}
+.nav-link{transition:background .18s ease,color .18s ease,transform .18s ease}
+.nav-link:hover{transform:translateX(2px)}
+.panel.on{animation:acAdminIn .24s cubic-bezier(.2,.7,.2,1) both}
+@keyframes acAdminIn{from{opacity:.45;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.user-av-admin.ac-avatar{overflow:hidden;background:#E9EEF5!important;color:#8996A8}
+.user-av-admin.ac-avatar img,.user-av-admin.ac-avatar svg{width:100%;height:100%;display:block;object-fit:cover}
+@media(prefers-reduced-motion:reduce){.panel.on{animation:none!important}*,*::before,*::after{transition-duration:.01ms!important}}
+
 </style>
 </head>
 <body>
@@ -1248,6 +1260,7 @@ function nameOf(email){return (_users[email]&&_users[email].name)||String(email)
 
 function renderChatUsers(){
   var el=document.getElementById('admin-users'); if(!el) return;
+  requestAdminAvatars(chatEmails());
   var emails=chatEmails();
   if(!emails.length){el.innerHTML='<div style="color:#9CA3AF;font-size:.82rem;">Sin usuarios registrados todavía</div>';return;}
   el.innerHTML=emails.map(function(email){
@@ -1255,7 +1268,7 @@ function renderChatUsers(){
     var lastM=msgs[msgs.length-1];
     var last=lastM?(lastM.type==='text'?String(lastM.text||'').substring(0,60):(lastM.type==='image'?'🖼️ Imagen':'📎 Archivo')):'Sin mensajes';
     return '<div class="user-item-admin'+(currentChatUser===email?' on':'')+'" data-email="'+esc(email)+'" data-name="'+esc(nameOf(email))+'" onclick="openChatWithUser(this.dataset.email,this.dataset.name)">'
-      +'<div class="user-av-admin" style="background:'+avColor(email)+'">'+esc(initialOf(nameOf(email)))+'<span class="uod '+(online?'uod-on':'uod-off')+'"></span></div>'
+      +adminAvatarHTML(email,nameOf(email),38,online)
       +'<div style="flex:1;min-width:0"><div class="uia-name">'+esc(nameOf(email))+' <span style="font-size:.68rem;color:#9CA3AF;font-weight:400">'+esc(email)+'</span></div><div class="uia-last">'+esc(last)+'</div></div>'
       +'<span class="unread-admin'+(unread>0?' on':'')+'">'+unread+'</span></div>';
   }).join('');
@@ -1682,6 +1695,7 @@ function usersPage(d){
 function renderUsersTable(){clearTimeout(_utTimer);_utTimer=setTimeout(renderUsersTableNow,120);}
 function renderUsersTableNow(){
   var tbody=document.getElementById('users-tbody'); if(!tbody) return;
+  requestAdminAvatars(Object.keys(_users));
   var all=Object.keys(_users);
   var emails=all.filter(function(e){return !_usersQ||e.indexOf(_usersQ)>=0||nameOf(e).toLowerCase().indexOf(_usersQ)>=0;})
     .sort(function(a,b){return (isOnline(b)?1:0)-(isOnline(a)?1:0)||nameOf(a).localeCompare(nameOf(b));});
@@ -2119,6 +2133,37 @@ document.addEventListener('visibilitychange',function(){if(adminOn&&!document.hi
   }).catch(function(){_adminToken='';sessionStorage.removeItem('ac_appwrite_admin_token');});
 })();
 
+<script>
+(function(){
+var iconPaths={"dashboard":"<path d=\"M3 3v18h18\"/><path d=\"m19 9-5 5-4-4-5 5\"/>","package":"<path d=\"m12 3 9 5-9 5-9-5 9-5Z\"/><path d=\"M3 8v9l9 5 9-5V8M12 13v9\"/>","id":"<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><path d=\"M6 16c.7-1.3 1.7-2 3-2s2.3.7 3 2M14 10h4M14 14h4\"/>","chat":"<path d=\"M21 11.5a8.5 8.5 0 0 1-9 8.5 9 9 0 0 1-4-.9L3 21l1.9-4.6A8 8 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5Z\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2\"/><circle cx=\"10\" cy=\"7\" r=\"4\"/><path d=\"M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75\"/>","megaphone":"<path d=\"m3 11 18-5v12L3 13v-2Z\"/><path d=\"M11 14.5 13 21H8l-2-8\"/>","upload":"<path d=\"M12 16V4m-4 4 4-4 4 4\"/><path d=\"M4 16v4h16v-4\"/>","bot":"<rect x=\"4\" y=\"7\" width=\"16\" height=\"13\" rx=\"3\"/><path d=\"M12 3v4M9 13h.01M15 13h.01M9 17h6\"/>"};
+var iconMap={'📊':'dashboard','📦':'package','🪪':'id','💬':'chat','👥':'users','📢':'megaphone','📤':'upload','🤖':'bot'};
+function iconSvg(n){return '<svg class="ac-svg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(iconPaths[n]||iconPaths.dashboard)+'</svg>';}
+window.acAvatarSvg=function(){return '<svg viewBox="0 0 64 64" role="img" aria-label="Avatar predeterminado"><circle cx="32" cy="32" r="32" fill="#E9EEF5"/><circle cx="32" cy="23" r="11" fill="#8996A8"/><path d="M12 57c1-12 9-19 20-19s19 7 20 19" fill="#8996A8"/></svg>';};
+function icons(){document.querySelectorAll('.nl-ico').forEach(function(el){if(el.dataset.acIconized)return;var t=(el.textContent||'').trim(),k=Object.keys(iconMap).find(function(x){return t.indexOf(x)===0;});if(!k)return;el.innerHTML=iconSvg(iconMap[k]);el.dataset.acIconized='1';});}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',icons);else icons();
+new MutationObserver(icons).observe(document.documentElement,{childList:true,subtree:true});
+})();
+var _adminAvatars={},_adminAvRequested={},_adminAvDisabled=false,_adminAvLoading=false;
+function adminAvatarHTML(email,name,size,online){
+ var src=_adminAvatars[email]||'',dim=size||38;
+ var picture=src?'<img src="'+esc(src)+'" alt="Foto de '+esc(name||'usuario')+'">':(window.acAvatarSvg?window.acAvatarSvg():'');
+ return '<div class="user-av-admin ac-avatar" style="width:'+dim+'px;height:'+dim+'px;font-size:0">'+picture+(online===true||online===false?'<span class="uod '+(online?'uod-on':'uod-off')+'"></span>':'')+'</div>';
+}
+function requestAdminAvatars(emails){
+ if(!SB||_adminAvDisabled||_adminAvLoading)return;
+ var need=(emails||[]).filter(function(e){return e&&!_adminAvRequested[e];});
+ if(!need.length)return;
+ need.forEach(function(e){_adminAvRequested[e]=true;});
+ _adminAvLoading=true;
+ SB.from('perfiles').select('email,avatar').in('email',need).then(function(r){
+  _adminAvLoading=false;
+  if(r.error){if(/does not exist|schema cache|42P01|PGRST205/i.test((r.error.message||'')+(r.error.code||'')))_adminAvDisabled=true;return;}
+  var changed=false;
+  (r.data||[]).forEach(function(row){if(row.email&&row.avatar&&/^(data:image\/|https:\/\/)/i.test(row.avatar)){_adminAvatars[row.email]=row.avatar;changed=true;}});
+  if(changed){renderUsersTable();renderChatUsers();}
+ }).catch(function(){_adminAvLoading=false;});
+}
+</script>
 </script>
 
 <!-- BORRAR USUARIO -->
