@@ -5088,7 +5088,7 @@ function replaceIcon(el){
  el.dataset.acIconized='1';
 }
 function run(){
- document.querySelectorAll('.ticon,.nitem .ni,.cfg-ico,.back-btn,.convo-back,.att-btn,.send-btn,.nl-ico,.ex-ico,.ped-ico,.poi,.empty .ei').forEach(replaceIcon);
+ document.querySelectorAll('.ticon,.nitem .ni,.cfg-ico,.cfg-arr,.back-btn,.convo-back,.att-btn,.send-btn,.nl-ico,.ex-ico,.ped-ico,.poi,.empty .ei,.notif-btn > span:first-child').forEach(replaceIcon);
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();
 var mo=new MutationObserver(function(){run();});mo.observe(document.documentElement,{childList:true,subtree:true});
