@@ -352,6 +352,26 @@ body.lock .page.on>:not(.scr):not(.msgs){flex-shrink:0;}
 .arr-i{font-size:.74rem;color:#7C2D12;line-height:1.4;margin-bottom:5px;word-break:break-word}
 .arr-i div{color:#1A1A2E;margin-top:1px}
 .arr-more{font-size:.68rem;color:#9CA3AF}
+
+/* APLI COP · renovación visual */
+.ac-svg-icon{width:1.2em;height:1.2em;display:block;flex:0 0 auto;stroke-width:1.8}
+.ticon,.cfg-ico,.nitem .ni,.back-btn,.convo-back,.att-btn,.send-btn,.nl-ico{display:flex;align-items:center;justify-content:center}
+.ticon{color:#526174;background:#F0F4F8;transition:transform .2s ease,background .2s ease,color .2s ease}
+.ticon:hover{transform:translateY(-2px);background:var(--ac-soft);color:var(--ac)}
+.cfg-ico{color:#64748B}
+.nitem .ni{color:#64748B}
+.nitem.on .ni{color:var(--ac)}
+.cfg-av{background:#E9EEF5}
+.ac-avatar-svg{width:100%;height:100%;display:block}
+.cav:not([style*="url("])::before,.convo-av:not([style*="url("])::before{content:"";display:block;width:100%;height:100%;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23E9EEF5'/%3E%3Ccircle cx='32' cy='23' r='11' fill='%238996A8'/%3E%3Cpath d='M12 57c1-12 9-19 20-19s19 7 20 19' fill='%238996A8'/%3E%3C/svg%3E");background-size:cover;background-position:center;border-radius:inherit}
+.scr.on{animation:acSectionIn .24s cubic-bezier(.2,.7,.2,1) both}
+.page.on{animation:acPageIn .22s ease-out both}
+.ex-card,.cfg-item,.contact-item,.ticon,.main-btn,.lbtn{transition:transform .18s ease,box-shadow .18s ease,background-color .18s ease}
+.ex-card:hover,.contact-item:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(26,26,46,.08)}
+@keyframes acSectionIn{from{opacity:.45;transform:translateY(7px)}to{opacity:1;transform:translateY(0)}}
+@keyframes acPageIn{from{opacity:.65}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){.scr.on,.page.on{animation:none!important}*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important}}
+
 </style>
 </head>
 <body>
@@ -3416,7 +3436,7 @@ function saveAvCache(){
   catch(e){try{var mine={};if(CU&&_avatars[CU.email])mine[CU.email]=_avatars[CU.email];localStorage.setItem('apli_avs',JSON.stringify(mine));}catch(e2){}}
 }
 function avBg(email){var a=_avatars[email];return a?"url('"+a+"') center/cover no-repeat":avColor(email);}
-function avTxt(email,initial){return _avatars[email]?'':initial;}
+function avTxt(email,initial){return _avatars[email]?'':'';}
 function setAv(el,email,initial){if(!el)return;el.textContent=avTxt(email,initial);el.style.background=avBg(email);}
 function avTablaFalta(err){return /does not exist|schema cache|42P01|PGRST205|Could not find the table/i.test(((err&&err.message)||'')+((err&&err.code)||''));}
 function avRefreshUI(){
@@ -3424,7 +3444,7 @@ function avRefreshUI(){
   if(box){
     if(box.dataset.logo===undefined) box.dataset.logo=box.innerHTML;
     var mine=CU&&_avatars[CU.email];
-    box.innerHTML=mine?'<img class="foto" src="'+mine+'" alt="Tu foto">':box.dataset.logo;
+    box.innerHTML=mine?'<img class="foto" src="'+mine+'" alt="Tu foto">':(window.acAvatarSvg?window.acAvatarSvg():box.dataset.logo);
     var del=$g('cfg-photo-del'); if(del) del.style.display=mine?'':'none';
   }
   if(document.getElementById('scr-chat').classList.contains('on')) renderContacts();
@@ -5052,6 +5072,28 @@ updCallBtns=function(){
   }
   var mn=document.getElementById('cv-menu');if(mn)mn.style.display=(currentContact&&currentContact.email!==ADMIN)?'flex':'none';
 };
+<script>
+(function(){
+var paths={"settings":"<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 1.7-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-2.4v-.2a1.7 1.7 0 0 0-1.03-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.7-1.7.06-.06A1.7 1.7 0 0 0 8.4 15a1.7 1.7 0 0 0-1.56-1.03H6v-2.4h.84A1.7 1.7 0 0 0 8.4 10a1.7 1.7 0 0 0-.34-1.88L8 8.06l1.7-1.7.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 12.67 5.2V5h2.4v.2a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 1.7 1.7-.06.06A1.7 1.7 0 0 0 19.34 10a1.7 1.7 0 0 0 1.56 1.03h.1v2.4h-.1A1.7 1.7 0 0 0 19.4 15Z\"/>","bell":"<path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9\"/><path d=\"M10 21h4\"/>","user":"<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M5 21a7 7 0 0 1 14 0\"/>","home":"<path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z\"/>","package":"<path d=\"m12 3 9 5-9 5-9-5 9-5Z\"/><path d=\"M3 8v9l9 5 9-5V8M12 13v9\"/>","chat":"<path d=\"M21 11.5a8.5 8.5 0 0 1-9 8.5 9 9 0 0 1-4-.9L3 21l1.9-4.6A8 8 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5Z\"/>","receipt":"<path d=\"M4 3h16v18l-3-2-3 2-2-2-3 2-2-2-3 2Z\"/><path d=\"M8 8h8M8 12h8M8 16h4\"/>","arrow":"<path d=\"m15 18-6-6 6-6\"/>","chevron":"<path d=\"m9 18 6-6-6-6\"/>","camera":"<path d=\"M14 5h-4l-2 3H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-3Z\"/><circle cx=\"12\" cy=\"14\" r=\"3\"/>","chart":"<path d=\"M3 3v18h18\"/><path d=\"m19 9-5 5-4-4-5 5\"/>","id":"<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><path d=\"M6 16c.7-1.3 1.7-2 3-2s2.3.7 3 2M14 10h4M14 14h4\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2\"/><circle cx=\"10\" cy=\"7\" r=\"4\"/><path d=\"M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75\"/>","megaphone":"<path d=\"m3 11 18-5v12L3 13v-2Z\"/><path d=\"M11 14.5 13 21H8l-2-8\"/>","upload":"<path d=\"M12 16V4m-4 4 4-4 4 4\"/><path d=\"M4 16v4h16v-4\"/>","bot":"<rect x=\"4\" y=\"7\" width=\"16\" height=\"13\" rx=\"3\"/><path d=\"M12 3v4M9 13h.01M15 13h.01M9 17h6\"/>","lock":"<rect x=\"4\" y=\"10\" width=\"16\" height=\"11\" rx=\"2\"/><path d=\"M8 10V7a4 4 0 1 1 8 0v3\"/>","logout":"<path d=\"M10 17l5-5-5-5M15 12H3\"/><path d=\"M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7\"/>"};
+var emojiMap={'⚙':'settings','🔔':'bell','👤':'user','🏠':'home','📦':'package','💬':'chat','🧾':'receipt','←':'arrow','›':'chevron','📷':'camera','📊':'chart','🪪':'id','👥':'users','📢':'megaphone','📤':'upload','🤖':'bot','🔒':'lock','🚪':'logout'};
+function acIcon(name){return '<svg class="ac-svg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+(paths[name]||paths.user)+'</svg>';}
+window.acAvatarSvg=function(){return '<svg class="ac-avatar-svg" viewBox="0 0 64 64" role="img" aria-label="Avatar predeterminado"><circle cx="32" cy="32" r="32" fill="#E9EEF5"/><circle cx="32" cy="23" r="11" fill="#8996A8"/><path d="M12 57c1-12 9-19 20-19s19 7 20 19" fill="#8996A8"/></svg>';};
+function replaceIcon(el){
+ if(!el||el.dataset.acIconized==='1')return;
+ var raw=(el.textContent||'').trim(), key=Object.keys(emojiMap).find(function(k){return raw.indexOf(k)===0;});
+ if(!key)return;
+ var name=emojiMap[key], html=acIcon(name);
+ if(el.classList.contains('ticon')){var badge=el.querySelector('.tbadge');el.innerHTML=html+(badge?badge.outerHTML:'');}
+ else el.innerHTML=html;
+ el.dataset.acIconized='1';
+}
+function run(){
+ document.querySelectorAll('.ticon,.nitem .ni,.cfg-ico,.back-btn,.convo-back,.att-btn,.send-btn,.nl-ico').forEach(replaceIcon);
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',run);else run();
+var mo=new MutationObserver(function(){run();});mo.observe(document.documentElement,{childList:true,subtree:true});
+})();
+</script>
 </script>
 
 </body></html>
