@@ -1709,7 +1709,7 @@ function renderUsersTableNow(){
   function rowHtml(email){
     var online=isOnline(email), name=nameOf(email);
     return '<tr>'
-      +'<td><div style="display:flex;align-items:center;gap:8px;"><div class="user-av-admin" style="background:'+avColor(email)+';width:30px;height:30px;font-size:.75rem;">'+esc(initialOf(name))+'</div><span>'+esc(name)+'</span></div></td>'
+      +'<td><div style="display:flex;align-items:center;gap:8px;">'+adminAvatarHTML(email,name,30)+'<span>'+esc(name)+'</span></div></td>'
       +'<td style="color:#9CA3AF">'+esc(email)+'</td>'
       +'<td><span class="online-pill '+(online?'op-on':'op-off')+'">'+(online?'● en línea':'○ offline')+'</span></td>'
       +'<td>'+(pc[email]||0)+'</td>'
@@ -2133,7 +2133,7 @@ document.addEventListener('visibilitychange',function(){if(adminOn&&!document.hi
   }).catch(function(){_adminToken='';sessionStorage.removeItem('ac_appwrite_admin_token');});
 })();
 
-<script>
+
 (function(){
 var iconPaths={"dashboard":"<path d=\"M3 3v18h18\"/><path d=\"m19 9-5 5-4-4-5 5\"/>","package":"<path d=\"m12 3 9 5-9 5-9-5 9-5Z\"/><path d=\"M3 8v9l9 5 9-5V8M12 13v9\"/>","id":"<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><path d=\"M6 16c.7-1.3 1.7-2 3-2s2.3.7 3 2M14 10h4M14 14h4\"/>","chat":"<path d=\"M21 11.5a8.5 8.5 0 0 1-9 8.5 9 9 0 0 1-4-.9L3 21l1.9-4.6A8 8 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5Z\"/>","users":"<path d=\"M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2\"/><circle cx=\"10\" cy=\"7\" r=\"4\"/><path d=\"M20 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75\"/>","megaphone":"<path d=\"m3 11 18-5v12L3 13v-2Z\"/><path d=\"M11 14.5 13 21H8l-2-8\"/>","upload":"<path d=\"M12 16V4m-4 4 4-4 4 4\"/><path d=\"M4 16v4h16v-4\"/>","bot":"<rect x=\"4\" y=\"7\" width=\"16\" height=\"13\" rx=\"3\"/><path d=\"M12 3v4M9 13h.01M15 13h.01M9 17h6\"/>"};
 var iconMap={'📊':'dashboard','📦':'package','🪪':'id','💬':'chat','👥':'users','📢':'megaphone','📤':'upload','🤖':'bot'};
@@ -2163,7 +2163,7 @@ function requestAdminAvatars(emails){
   if(changed){renderUsersTable();renderChatUsers();}
  }).catch(function(){_adminAvLoading=false;});
 }
-</script>
+
 </script>
 
 <!-- BORRAR USUARIO -->
