@@ -1,0 +1,331 @@
+
+const express = require("express");
+const crypto = require("crypto");
+const { DatabaseSync } = require("node:sqlite");
+const path = require("path");
+const fs = require("fs");
+
+const app = express();
+const PORT = 3000;
+
+const DATA = path.join(__dirname, "data");
+const DB_FILE = path.join(DATA, "apli.db");
+
+fs.mkdirSync(DATA, { recursive: true });
+
+const db = new DatabaseSync(DB_FILE);
+db.exec("PRAGMA foreign_keys = ON;");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sesiones (
+    id TEXT PRIMARY KEY,
+    usuario_email TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    expira_en TEXT NOT NULL,
+    creado_en TEXT DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(usuario_email) REFERENCES usuarios(email)
+      ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_sesiones_token
+  ON sesiones(token_hash);
+`);
+
+app.use(express.json({ limit: "10kb" }));
+
+// Protección básica contra intentos repetidos.
+const intentos = new Map();
+
+function limitarIntentos(req, res, next) {
+  const ip = req.socket.remoteAddress || "local";
+  const ahora = Date.now();
+  const registro = intentos.get(ip) || { cantidad: 0, inicio: ahora };
+
+  if (ahora - registro.inicio > 60000) {
+    registro.cantidad = 0;
+    registro.inicio = ahora;
+  }
+
+  registro.cantidad++;
+  intentos.set(ip, registro);
+
+  if (registro.cantidad > 15) {
+    return res.status(429).json({
+      error: "Demasiados intentos. Esperá un minuto."
+    });
+  }
+
+  next();
+}
+
+function hashPassword(password, salt) {
+  return crypto.scryptSync(password, salt, 64).toString("hex");
+}
+
+function crearToken() {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+function hashToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function autenticar(req, res, next) {
+  const authorization = req.headers.authorization || "";
+  const token = authorization.startsWith("Bearer ")
+    ? authorization.slice(7)
+    : "";
+
+  if (!/^[a-f0-9]{64}$/i.test(token)) {
+    return res.status(401).json({ error: "Sesión inválida." });
+  }
+
+  const sesion = db.prepare(`
+    SELECT sesiones.usuario_email, usuarios.nombre, usuarios.rol
+    FROM sesiones
+    JOIN usuarios ON usuarios.email = sesiones.usuario_email
+    WHERE sesiones.token_hash = ?
+    AND sesiones.expira_en > ?
+  `).get(hashToken(token), new Date().toISOString());
+
+  if (!sesion) {
+    return res.status(401).json({ error: "Sesión vencida o inválida." });
+  }
+
+  req.usuario = sesion;
+  req.token = token;
+  next();
+}
+function soloAdmin(req, res, next) {
+  if (req.usuario.rol !== "admin") {
+    return res.status(403).json({
+      error: "No tienes permisos de administrador."
+    });
+  }
+
+  next();
+}
+app.get("/", (req, res) => {
+  res.json({
+    nombre: "APLI DB",
+    version: "2.1.0",
+    motor: "SQLite",
+    estado: "Funcionando"
+  });
+});
+
+app.get("/api/estado", (req, res) => {
+  const tablas = db.prepare(`
+    SELECT COUNT(*) AS total
+    FROM sqlite_master
+    WHERE type = 'table'
+    AND name NOT LIKE 'sqlite_%'
+  `).get();
+
+  res.json({
+    servidor: "Activo",
+    almacenamiento: "Disponible",
+    motor: "SQLite",
+    tablas: tablas.total,
+    autenticacion: "Activa"
+  });
+});
+// LISTAR TABLAS
+app.get("/api/tablas", (req, res) => {
+  try {
+    const tablas = db.prepare(`
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'table'
+      AND name NOT LIKE 'sqlite_%'
+      ORDER BY name
+    `).all();
+
+    res.json(tablas);
+  } catch (error) {
+    console.error("Error al listar tablas:", error);
+    res.status(500).json({
+      error: "No se pudieron consultar las tablas"
+    });
+  }
+});
+// ESTADISTICAS DE APLI-DB
+app.get("/api/admin/estadisticas", autenticar, soloAdmin, (req, res) => {
+  try {
+    const tablas = db.prepare(`
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'table'
+      AND name NOT LIKE 'sqlite_%'
+    `).all();
+
+    const estadisticas = {};
+
+    for (const tabla of tablas) {
+      const nombre = tabla.name;
+
+      estadisticas[nombre] = db.prepare(
+        `SELECT COUNT(*) AS total FROM "${nombre}"`
+      ).get().total;
+    }
+
+    const fs = require("fs");
+    const almacenamiento = fs.statSync(DB_FILE).size;
+
+    res.json({
+      servidor: "Activo",
+      motor: "SQLite",
+      almacenamiento_bytes: almacenamiento,
+      almacenamiento_kb: Number((almacenamiento / 1024).toFixed(2)),
+      total_tablas: tablas.length,
+      estadisticas
+    });
+
+  } catch (error) {
+    console.error("Error en estadísticas:", error);
+
+    res.status(500).json({
+      error: "No se pudieron obtener las estadísticas"
+    });
+  }
+});
+// REGISTRO
+app.post("/api/auth/register", limitarIntentos, (req, res) => {
+  const { email, nombre, password } = req.body || {};
+
+  if (
+    typeof email !== "string" ||
+    typeof nombre !== "string" ||
+    typeof password !== "string"
+  ) {
+    return res.status(400).json({ error: "Datos incompletos." });
+  }
+
+  const correo = email.trim().toLowerCase();
+  const usuario = nombre.trim();
+
+  if (
+    correo.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)
+  ) {
+    return res.status(400).json({ error: "Correo inválido." });
+  }
+
+  if (usuario.length < 2 || usuario.length > 60) {
+    return res.status(400).json({ error: "Nombre inválido." });
+  }
+
+  if (password.length < 12 || Buffer.byteLength(password, "utf8") > 128) {
+    return res.status(400).json({
+      error: "La contraseña debe tener al menos 12 caracteres y no superar 128 bytes."
+    });
+  }
+
+  const existente = db.prepare(
+    "SELECT email FROM usuarios WHERE email = ?"
+  ).get(correo);
+
+  if (existente) {
+    return res.status(409).json({ error: "Ese correo ya está registrado." });
+  }
+
+  const id = crypto.randomUUID();
+  const salt = crypto.randomBytes(16).toString("hex");
+  const passwordHash = salt + ":" + hashPassword(password, salt);
+
+  db.prepare(`
+    INSERT INTO usuarios (id, email, nombre, password_hash, rol)
+    VALUES (?, ?, ?, ?, 'usuario')
+  `).run(id, correo, usuario, passwordHash);
+
+  res.status(201).json({
+    registrado: true,
+    usuario: {
+      id,
+      email: correo,
+      nombre: usuario,
+      rol: "usuario"
+    }
+  });
+});
+
+// INICIO DE SESIÓN
+app.post("/api/auth/login", limitarIntentos, (req, res) => {
+  const { email, password } = req.body || {};
+
+  if (typeof email !== "string" || typeof password !== "string") {
+    return res.status(400).json({ error: "Datos incompletos." });
+  }
+
+  const correo = email.trim().toLowerCase();
+
+  const usuario = db.prepare(`
+    SELECT id, email, nombre, password_hash, rol
+    FROM usuarios WHERE email = ?
+  `).get(correo);
+
+  if (!usuario || !usuario.password_hash.includes(":")) {
+    return res.status(401).json({ error: "Correo o contraseña incorrectos." });
+  }
+
+  const [salt, guardado] = usuario.password_hash.split(":");
+
+  if (!/^[a-f0-9]{32}$/i.test(salt) || !/^[a-f0-9]{128}$/i.test(guardado)) {
+    return res.status(401).json({ error: "Credenciales inválidas." });
+  }
+
+  const calculado = hashPassword(password, salt);
+
+  if (!crypto.timingSafeEqual(
+    Buffer.from(guardado, "hex"),
+    Buffer.from(calculado, "hex")
+  )) {
+    return res.status(401).json({ error: "Correo o contraseña incorrectos." });
+  }
+
+  const token = crearToken();
+  const vence = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  db.prepare(`
+    INSERT INTO sesiones (id, usuario_email, token_hash, expira_en)
+    VALUES (?, ?, ?, ?)
+  `).run(crypto.randomUUID(), correo, hashToken(token), vence);
+
+  res.json({
+    iniciado: true,
+    token,
+    expira_en: vence,
+    usuario: {
+      id: usuario.id,
+      email: usuario.email,
+      nombre: usuario.nombre,
+      rol: usuario.rol
+    }
+  });
+});
+
+// CONSULTAR MI CUENTA
+app.get("/api/auth/me", autenticar, (req, res) => {
+  res.json({
+    autenticado: true,
+    usuario: req.usuario
+  });
+});
+
+// CERRAR SESIÓN
+app.post("/api/auth/logout", autenticar, (req, res) => {
+  db.prepare(
+    "DELETE FROM sesiones WHERE token_hash = ?"
+  ).run(hashToken(req.token));
+
+  res.json({ cerrado: true });
+});
+
+app.listen(PORT, "127.0.0.1", () => {
+  console.log("==============================");
+  console.log("       APLI DB 2.2");
+  console.log("==============================");
+  console.log("Motor: SQLite");
+  console.log("Autenticacion: Activa");
+  console.log("Servidor: http://localhost:" + PORT);
+});
